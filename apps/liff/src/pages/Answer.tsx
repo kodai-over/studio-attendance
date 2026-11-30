@@ -1,16 +1,17 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import {
   answerReport,
-  isRsvpTarget,
+  roomInfo,
   toJstDate,
   toJstTime,
+  yen,
   type Answer,
-  type Practice,
   type PracticeView,
 } from '@studio-attendance/shared';
 import { api } from '../api';
 import { canSendToChat, closeApp, sendToChat } from '../liff';
 import { FRESH_MS, Icon, Spinner, Syncing, Tabs, TopBar, go, setNavigationGuard, useApp, useRunner } from '../ui';
+import { CalendarButtons } from './Detail';
 import { PracticeCard } from './List';
 import {
   cleanupAfterCommit,
@@ -70,6 +71,15 @@ export function AnswerPage({ ids: raw }: { ids: string[] }) {
 
   const [run, busy] = useRunner();
   const [saving, setSaving] = useState(false);
+  // フォーカス回答画面で、画面遷移せずに参加者・金額・メモを確認するための展開状態
+  const [expandedIds, setExpandedIds] = useState<Set<string>>(() => new Set());
+  const toggleExpand = (id: string) =>
+    setExpandedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
 
   /** 回答を保存する。null なら自分の回答を消して未回答に戻す */
   const saveAnswer = (id: string, answer: Answer | null) =>
@@ -524,15 +534,68 @@ export function AnswerPage({ ids: raw }: { ids: string[] }) {
         </div>
       ) : (
         <div class="ticket-grid">
-          {displayed.map((v) => (
-            <PracticeCard
-              key={v.practice.id}
-              v={v}
-              busy={!fresh || saving}
-              onAnswer={(a) => handleStageAnswer(v.practice.id, a)}
-              onClear={() => handleStageAnswer(v.practice.id, null)}
-            />
-          ))}
+          {displayed.map((v) => {
+            const expanded = isSpecific && expandedIds.has(v.practice.id);
+            const rInfo = v.practice.room ? roomInfo(me.settings.studios, v.practice.studio, v.practice.room) : null;
+            const goingNames = v.going.map((a) => a.name).join('、');
+            const maybeNames = v.maybe.map((a) => a.name).join('、');
+            return (
+              <PracticeCard
+                key={v.practice.id}
+                v={v}
+                busy={!fresh || saving}
+                onOpen={isSpecific ? () => toggleExpand(v.practice.id) : undefined}
+                onAnswer={(a) => handleStageAnswer(v.practice.id, a)}
+                onClear={() => handleStageAnswer(v.practice.id, null)}
+                footer={
+                  expanded ? (
+                    <div class="ticket-expand">
+                      <div class="ticket-expand-grid">
+                        <div>
+                          <span class="expand-label">1人あたり</span>
+                          <strong>{v.perPerson != null ? yen(v.perPerson) : '—'}</strong>
+                        </div>
+                        {rInfo && (
+                          <div>
+                            <span class="expand-label">広さ</span>
+                            <strong>{rInfo}</strong>
+                          </div>
+                        )}
+                      </div>
+                      <div class="expand-row">
+                        <span class="expand-label">○ 行く（{v.going.length}人）</span>
+                        <span>{goingNames || 'まだいません'}</span>
+                      </div>
+                      {v.maybe.length > 0 && (
+                        <div class="expand-row">
+                          <span class="expand-label">△ 未定（{v.maybe.length}人）</span>
+                          <span>{maybeNames}</span>
+                        </div>
+                      )}
+                      {v.practice.memo && (
+                        <div class="expand-row">
+                          <span class="expand-label">メモ</span>
+                          <span>{v.practice.memo}</span>
+                        </div>
+                      )}
+                      {v.myAnswer === '行く' && v.practice.status !== '中止' && (
+                        <div class="expand-cal">
+                          <CalendarButtons v={v} highlight={false} />
+                        </div>
+                      )}
+                      <button
+                        type="button"
+                        class="btn plain small"
+                        onClick={() => go(`/p/${encodeURIComponent(v.practice.id)}`)}
+                      >
+                        詳細画面を開く
+                      </button>
+                    </div>
+                  ) : undefined
+                }
+              />
+            );
+          })}
         </div>
       )}
 
@@ -540,102 +603,18 @@ export function AnswerPage({ ids: raw }: { ids: string[] }) {
         <p class="note">終了した・削除された・見られない予約情報は表示していません</p>
       )}
 
-      {fresh && displayed.length > 0 && (
-        <section class="section">
-          <div class="sec-head big">グループに伝える</div>
-
-          {chat === 'outside' ? (
-            <>
-              <p class="note">グループのトークから開くと、回答をまとめてグループに伝えられます</p>
-              <button
-                class="btn block section-gap"
-                disabled={!text.trim() || saving || !fresh || (!isSpecific && subTab === 'answered' && !hasReportableChanges)}
-                onClick={() => handleTell('copy')}
-              >
-                <Icon name="copy" size={16} />
-                {hasTargetChanges
-                  ? `回答を反映してコピー（${targetModifiedItems.length}件）`
-                  : !isSpecific && subTab === 'answered' && !hasReportableChanges
-                  ? '回答を変更するとコピーできます'
-                  : '回答メッセージをコピー'}
-              </button>
-            </>
-          ) : chat === 'noScope' ? (
-            <p class="note">
-              回答は記録されます。グループに送る設定がまだのため、伝えられません（管理者に知らせてください）
-            </p>
-          ) : (
-            <>
-              <label class="field">
-                <span>送る文（書き換えられます）</span>
-                <textarea
-                  class="report"
-                  rows={Math.max(3, text.split('\n').length + 1)}
-                  value={text}
-                  placeholder={
-                    isSpecific
-                      ? '○ △ ✕ を選ぶと、ここに文ができます'
-                      : subTab === 'unanswered'
-                      ? '○ △ ✕ を選ぶと、ここに文ができます'
-                      : '回答を変更すると、ここに文ができます'
-                  }
-                  maxLength={1000}
-                  onInput={(e) => setDraft(e.currentTarget.value)}
-                  disabled={saving}
-                />
-              </label>
-              {draft != null && draft !== report && (
-                <button class="btn plain small" onClick={() => setDraft(null)} disabled={saving}>
-                  回答から作り直す
-                </button>
-              )}
-              <div class="btn-row section-gap">
-                <button
-                  class="btn primary grow"
-                  disabled={!text.trim() || saving || !fresh || (!isSpecific && subTab === 'answered' && !hasReportableChanges)}
-                  onClick={() => handleTell('send')}
-                >
-                  <Icon name="send" size={18} />
-                  {hasTargetChanges
-                    ? `回答を反映してグループに伝える（${targetModifiedItems.length}件）`
-                    : !isSpecific && subTab === 'answered' && !hasReportableChanges
-                    ? '回答を変更するとグループに伝えられます'
-                    : 'グループに伝える'}
-                </button>
-                <button
-                  class="btn"
-                  title={hasTargetChanges ? '回答を反映してメッセージをコピー' : 'メッセージをコピー'}
-                  aria-label={hasTargetChanges ? '回答を反映してメッセージをコピー' : 'メッセージをコピー'}
-                  disabled={!text.trim() || saving || !fresh || (!isSpecific && subTab === 'answered' && !hasReportableChanges)}
-                  onClick={() => handleTell('copy')}
-                >
-                  <Icon name="copy" size={18} />
-                </button>
-              </div>
-              <p class="note">
-                回答を保存して、あなたの発言としてこのトークに送ります。
-                {userGroups.length > 1 && 'ほかのグループには、グループを切り替えて文をコピーし、そのトークに貼り付けてください。'}
-              </p>
-            </>
-          )}
-        </section>
-      )}
-
       {!isSpecific && displayed.length > 0 && (
-        <>
-          <button
-            class={`btn ${hasGroupAllChanges ? 'primary' : ''} block section`}
-            disabled={saving}
-            onClick={handleDone}
-          >
-            {saving
-              ? '保存中…'
-              : hasGroupAllChanges
-              ? `回答を反映して完了（${groupAllModifiedItems.length}件）`
-              : '完了'}
-          </button>
-          <p class="note center">「完了」は回答を保存するだけで、グループには伝わりません</p>
-        </>
+        <button
+          class={`btn ${hasGroupAllChanges ? 'primary' : ''} block section`}
+          disabled={saving || !hasGroupAllChanges}
+          onClick={handleDone}
+        >
+          {saving
+            ? '保存中…'
+            : hasGroupAllChanges
+            ? `${groupAllModifiedItems.length}件の変更を保存`
+            : '保存済み'}
+        </button>
       )}
     </>
   );

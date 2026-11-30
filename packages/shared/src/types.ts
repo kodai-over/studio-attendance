@@ -38,6 +38,8 @@ export interface Attendance {
   via: Via;
   addedBy: string;
   answer: Answer;
+  /** 直前の回答（変更時の日次サマリー通知で「前 → 後」を出すため） */
+  prevAnswer?: Answer;
   updatedAt: string;
 }
 
@@ -48,6 +50,10 @@ export interface Member {
   defaultGroups: string[];
   /** 入っているグループ。グループでの発言・出欠・参加から覚え、管理画面でも直せる（古い行には無い） */
   groups: string[];
+  /** 1日1回の回答変更サマリー通知時刻（'HH:00'、未設定は '12:00'、'off' で通知オフ） */
+  summaryTime?: string;
+  /** 最後に日次回答サマリーをチェック・送信した日時（ISO文字列） */
+  summarySentAt?: string;
 }
 
 /** 標準料金の曜日の区分。'' は毎日 */

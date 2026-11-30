@@ -68,8 +68,9 @@ describe('スクショから募集まで', () => {
     expect(t.store.m.find((m) => m.userId === 'Ustranger')).toMatchObject({ name: 'はじめて', role: '一般' });
     const card = t.line.lastReplyText();
     expect(card).toContain('予約内容の確認');
-    // グループが1つでも、アプリで内容を確かめてから募集する
-    expect(card).toMatch(/"label":"登録して募集","uri":"[^"]+recruit=1"/);
+    // 送り先が決まっているときは1タップで登録して募集でき、内容・送り先を編集するボタンも並ぶ
+    expect(card).toContain('"label":"チームAに登録して募集"');
+    expect(card).toMatch(/"label":"内容・送り先を編集","uri":"[^"]+recruit=1"/);
     expect(card).toContain('"label":"登録のみ"');
     expect(card).toContain('"label":"やめる"');
     expect(card).not.toContain('修正して登録');
@@ -674,7 +675,7 @@ describe('改善要望', () => {
 });
 
 describe('キャンセル期限前警告と終了', () => {
-  it('期限を過ぎて人数が足りなければ予約者に1回だけ知らせる', () => {
+  it('無料キャンセル期限の24時間前に人数が足りなければ予約者に1回だけ知らせる', () => {
     const t = setup();
     t.reader.result = [reservation];
     handleWebhook(t.ctx, { events: [imageEvent(BOOKER)] });
@@ -682,11 +683,12 @@ describe('キャンセル期限前警告と終了', () => {
     t.line.pushes = [];
     t.line.groupNames = { [G1]: 'チームA' };
 
-    t.clock.now = new Date('2026-10-17T00:59:00Z'); // 10/17 9:59 JST
+    // 無料キャンセル期限は 10/17 10:00 JST → 24時間前の 10/16 10:00 JST に警告
+    t.clock.now = new Date('2026-10-16T00:59:00Z'); // 10/16 9:59 JST
     hourlyJob(t.ctx);
     expect(t.line.pushes).toHaveLength(0);
 
-    t.clock.now = new Date('2026-10-17T01:00:00Z');
+    t.clock.now = new Date('2026-10-16T01:00:00Z'); // 10/16 10:00 JST
     hourlyJob(t.ctx);
     expect(t.line.pushes).toHaveLength(1);
     expect(t.line.pushes[0].to).toBe(BOOKER);
@@ -701,6 +703,51 @@ describe('キャンセル期限前警告と終了', () => {
     t.clock.now = new Date('2026-10-22T00:00:00Z');
     hourlyJob(t.ctx);
     expect(t.store.p[0].status).toBe('終了');
+  });
+
+  it('1日1回の回答変更サマリーをデフォルト12:00（変更・オフ可）に予約者へ送る', () => {
+    const t = setup();
+    inG1(t, 'Umem1', 'メンバーA');
+    inG1(t, 'Umem2', 'メンバーB');
+    t.clock.now = new Date('2026-10-14T00:00:00Z'); // 10/14 9:00 JST
+    handleApi(t.ctx, { userId: BOOKER }, 'createPractices', {
+      items: [{ ...reservation, max: null, min: null, memo: '' }],
+      groups: [G1],
+    });
+    const pid = t.store.p[0].id;
+    // メンバーAは初回回答、メンバーBは「行く」→「行かない」へ変更
+    t.clock.now = new Date('2026-10-14T01:00:00Z');
+    handleApi(t.ctx, { userId: 'Umem1' }, 'rsvp', { id: pid, answer: '行く' });
+    handleApi(t.ctx, { userId: 'Umem2' }, 'rsvp', { id: pid, answer: '行く' });
+    t.clock.now = new Date('2026-10-14T02:00:00Z');
+    handleApi(t.ctx, { userId: 'Umem2' }, 'rsvp', { id: pid, answer: '行かない' });
+    t.line.pushes = [];
+
+    // 11:59 JST ではまだ送らない
+    t.clock.now = new Date('2026-10-14T02:59:00Z');
+    hourlyJob(t.ctx);
+    expect(t.line.pushes).toHaveLength(0);
+
+    // 12:00 JST で1回だけまとめて送る（初回は最新のみ、変更は 前 → 後 で表示）
+    t.clock.now = new Date('2026-10-14T03:00:00Z');
+    hourlyJob(t.ctx);
+    expect(t.line.pushes).toHaveLength(1);
+    expect(t.line.pushes[0].to).toBe(BOOKER);
+    const body = JSON.stringify(t.line.pushes[0]);
+    expect(body).toContain('回答の更新まとめ');
+    expect(body).toContain('・メンバーA: ○');
+    expect(body).toContain('・メンバーB: ○ → ✕');
+
+    // 同日13:00には二重送信しない
+    t.clock.now = new Date('2026-10-14T04:00:00Z');
+    hourlyJob(t.ctx);
+    expect(t.line.pushes).toHaveLength(1);
+
+    // アカウント設定で通知時刻を 18:00 に変更し、さらに off にもできる
+    const updated = handleApi(t.ctx, { userId: BOOKER }, 'setSummaryTime', { time: '18:00' }) as { summaryTime?: string };
+    expect(updated.summaryTime).toBe('18:00');
+    const off = handleApi(t.ctx, { userId: BOOKER }, 'setSummaryTime', { time: 'off' }) as { summaryTime?: string };
+    expect(off.summaryTime).toBe('off');
   });
 
   it('警告時刻を過ぎてから入った予約には出さない', () => {

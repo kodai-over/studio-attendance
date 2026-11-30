@@ -1,10 +1,24 @@
 import type { ComponentChildren } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { isAdmin, labelDate, toJstDate, type PracticeView } from '@studio-attendance/shared';
+import { isAdmin, labelDate, recruitMessages, toJstDate, type PracticeView } from '@studio-attendance/shared';
 import { api } from '../api';
-import { MyAnswerBadge, TicketSub } from './List';
+import { appBaseUrl, canShareTargetPicker, shareFlexMessages, shareLink } from '../liff';
+import { CalendarView } from './CalendarView';
+import {
+  filterByDayKind,
+  groupByMonthWeek,
+  readDayKind,
+  readScheduleViewMode,
+  saveDayKind,
+  saveScheduleViewMode,
+  toggleCollapseKey,
+  type DayKind,
+  type MonthGroup,
+  type ScheduleViewMode,
+} from './calendarLogic';
+import { MyAnswerBadge, NoticeBell, TicketSub } from './List';
 import { DeleteConfirmDialog, Fee, Icon, Spinner, StatusBadge, Stub, Tabs, TopBar, go, place, useApp, useRunner } from '../ui';
-import { canPickForRemind, defaultRemindTargets, filterAvailableGroups, filterRecruitPractices, readRecruitScope, saveRecruitScope, sendResultToast, unsentGroupNames, type RecruitScope } from './recruitLogic';
+import { buildSummaryAnswerShareData, canPickForRemind, defaultRemindTargets, filterAvailableGroups, filterRecruitPractices, readRecruitScope, saveRecruitScope, sendResultToast, unsentGroupNames, type RecruitScope } from './recruitLogic';
 
 /**
  * 「募集」。自分が登録した練習（管理者はすべての練習）を並べ、押すと募集・編集の画面へ。
@@ -24,6 +38,29 @@ export function RecruitListPage() {
   // 募集を送るグループを選ぶダイアログ
   const [choosing, setChoosing] = useState(false);
   const [targets, setTargets] = useState<string[]>([]);
+  // 曜日絞り込み・カレンダー表示・月週折りたたみ
+  const [dayKind, setDayKind] = useState<DayKind>(() => readDayKind());
+  const [showFilter, setShowFilter] = useState(false);
+  const [selectedDate, setSelectedDate] = useState<string | null>(null);
+  const [collapsedKeys, setCollapsedKeys] = useState<Set<string>>(() => new Set());
+  const [viewMode, setViewMode] = useState<ScheduleViewMode>(() => readScheduleViewMode());
+  const showCalendar = viewMode === 'calendar';
+
+  const toggleCollapse = (key: string) => {
+    setCollapsedKeys((prev) => toggleCollapseKey(prev, key));
+  };
+
+  const selectDayKind = (kind: DayKind) => {
+    setDayKind(kind);
+    saveDayKind(kind);
+    setSelectedDate(null);
+  };
+  const handleToggleCalendar = () => {
+    const next: ScheduleViewMode = showCalendar ? 'list' : 'calendar';
+    setViewMode(next);
+    saveScheduleViewMode(next);
+    if (next === 'list') setSelectedDate(null);
+  };
 
   // 手元の一覧ですぐ表示し、最新の一覧は裏で取り直す
   useEffect(() => {
@@ -43,7 +80,10 @@ export function RecruitListPage() {
   };
 
   const rawPractices = practices == null && !fresh ? null : practices;
-  const { mine, all, shown: list } = filterRecruitPractices(rawPractices, admin, me.member.userId, scope);
+  const { mine, all, shown: scopedList } = filterRecruitPractices(rawPractices, admin, me.member.userId, scope);
+  const filteredList = filterByDayKind(scopedList, dayKind);
+  const list = rawPractices == null ? null : selectedDate ? filteredList.filter((v) => v.practice.date === selectedDate) : filteredList;
+  const monthGroups: MonthGroup[] = !selectedDate && list ? groupByMonthWeek(list) : [];
 
   const today = toJstDate(new Date());
   const pickable = (list ?? []).filter((v) => canPickForRemind(v, today));
@@ -56,7 +96,13 @@ export function RecruitListPage() {
   const myGroups = filterAvailableGroups(me.groups, me.member.groups);
   const pickedViews = pickable.filter((v) => picked.includes(v.practice.id));
   const chooseTargets = () => {
-    setTargets(defaultRemindTargets(pickedViews, myGroups));
+    const initial = defaultRemindTargets(pickedViews, myGroups);
+    if (initial.length > 0) {
+      setTargets(initial);
+    } else {
+      const defaults = myGroups.filter((g) => me.member.defaultGroups.includes(g.id)).map((g) => g.id);
+      setTargets(defaults.length > 0 ? defaults : myGroups.length === 1 ? [myGroups[0].id] : []);
+    }
     setChoosing(true);
   };
   const remindPicked = async () => {
@@ -64,10 +110,30 @@ export function RecruitListPage() {
     const sent = await run(() => api('remindPractices', { ids: pickedViews.map((v) => v.practice.id), groups: targets }));
     setChoosing(false);
     if (!sent) return;
-    // 一部のグループにしか送れなかったときは、送れなかったグループを知らせる
     const r = sendResultToast(unsentGroupNames(myGroups.filter((g) => targets.includes(g.id)), sent));
     toast(r.msg, r.error);
     stopSelecting();
+  };
+  const sharePickedLink = async () => {
+    if (pickedViews.length === 0) return;
+    const data = buildSummaryAnswerShareData(pickedViews, appBaseUrl());
+    const res = await shareLink(data);
+    if (res === 'copied') toast(`${pickedViews.length}件のまとめ回答リンクをコピーしました`);
+    if (res !== 'cancelled') stopSelecting();
+  };
+  const sharePickedCards = async () => {
+    if (pickedViews.length === 0) return;
+    const base = appBaseUrl();
+    const msgs = recruitMessages(
+      pickedViews.map((v) => ({ practice: { ...v.practice, joinKey: '' }, bookerName: v.bookerName })),
+      base,
+    );
+    const res = await run(() => shareFlexMessages(msgs));
+    if (res === 'sent') {
+      setChoosing(false);
+      toast('LINEに募集カードを送りました');
+      stopSelecting();
+    }
   };
 
   const remove = (v: PracticeView) => {
@@ -77,12 +143,41 @@ export function RecruitListPage() {
 
   return (
     <>
-      <TopBar title="募集">
-        {/* 登録の＋と、募集を送る予約情報を選ぶ操作を、同じアイコンボタンで並べる */}
-        {(pickable.length > 0 || selecting) && (
+      <TopBar title="予約管理">
+        <button
+          type="button"
+          class={`icon-btn${dayKind !== 'all' ? ' is-filtered' : ''}`}
+          onClick={() => setShowFilter(!showFilter)}
+          aria-pressed={showFilter}
+          aria-label={showFilter ? '絞り込みを閉じる' : '曜日で絞り込み'}
+        >
+          <Icon name="filter" size={20} />
+        </button>
+        <button
+          type="button"
+          class="icon-btn"
+          onClick={handleToggleCalendar}
+          aria-pressed={showCalendar}
+          aria-label={showCalendar ? 'カレンダーを閉じる' : 'カレンダーを開く'}
+        >
+          <Icon name={showCalendar ? 'x' : 'calendar'} size={20} />
+        </button>
+        <NoticeBell />
+      </TopBar>
+      <div class="schedule-head">
+        <div class="recruit-actions">
           <button
-            class="icon-btn"
-            aria-label={selecting ? '選ぶのをやめる' : '募集を送る予約情報を選ぶ'}
+            type="button"
+            class="btn primary small"
+            onClick={() => (opened ? setOpened(null) : go('/register'))}
+          >
+            <Icon name="plus" size={16} />
+            予約を登録
+          </button>
+          <button
+            type="button"
+            class="btn small"
+            disabled={!selecting && pickable.length === 0}
             aria-pressed={selecting}
             onClick={() => {
               setOpened(null);
@@ -90,23 +185,78 @@ export function RecruitListPage() {
               else setSelecting(true);
             }}
           >
-            <Icon name={selecting ? 'x' : 'send'} />
+            <Icon name={selecting ? 'x' : 'send'} size={16} />
+            {selecting ? '選択をやめる' : 'まとめて共有'}
           </button>
+        </div>
+        {admin && (
+          <div class="tabs-head">
+            <Tabs
+              value={scope}
+              onChange={(s) => {
+                selectScope(s);
+                setSelectedDate(null);
+              }}
+              items={[
+                { key: 'mine', label: '自分', count: mine.length },
+                { key: 'all', label: 'すべて', count: all.length },
+              ]}
+            />
+          </div>
         )}
-        <button class="icon-btn" aria-label="スタジオ予約を登録" onClick={() => (opened ? setOpened(null) : go('/register'))}>
-          <Icon name="plus" />
-        </button>
-      </TopBar>
-      {admin && (
-        <div class="tabs-head section">
-          <Tabs
-            value={scope}
-            onChange={selectScope}
-            items={[
-              { key: 'mine', label: '自分', count: mine.length },
-              { key: 'all', label: 'すべて', count: all.length },
-            ]}
+        <div class="filter-fold" aria-hidden={!showFilter} data-open={showFilter} inert={!showFilter ? true : undefined}>
+          <div class="filter-fold-inner">
+            <div class="filter-chips" role="radiogroup" aria-label="曜日で絞り込み">
+              <button
+                type="button"
+                class={`filter-chip${dayKind === 'weekday' ? ' active' : ''}`}
+                aria-pressed={dayKind === 'weekday'}
+                onClick={() => selectDayKind(dayKind === 'weekday' ? 'all' : 'weekday')}
+              >
+                平日のみ
+              </button>
+              <button
+                type="button"
+                class={`filter-chip${dayKind === 'holiday' ? ' active' : ''}`}
+                aria-pressed={dayKind === 'holiday'}
+                onClick={() => selectDayKind(dayKind === 'holiday' ? 'all' : 'holiday')}
+              >
+                休日のみ
+              </button>
+              {dayKind !== 'all' && (
+                <button type="button" class="btn plain small" onClick={() => selectDayKind('all')}>
+                  解除
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+        {!showFilter && dayKind !== 'all' && (
+          <div class="active-filter-tags">
+            <span class="filter-tag">
+              {dayKind === 'weekday' ? '平日のみ' : '休日のみ'}
+              <button type="button" class="tag-x" onClick={() => selectDayKind('all')} aria-label="絞り込みを解除">
+                <Icon name="x" size={12} />
+              </button>
+            </span>
+          </div>
+        )}
+      </div>
+      {showCalendar && (
+        <div class="calendar-wrap">
+          <CalendarView
+            practices={filteredList}
+            selectedDate={selectedDate}
+            onSelectDate={(d) => setSelectedDate(d)}
           />
+        </div>
+      )}
+      {selectedDate && (
+        <div class="selected-date-banner">
+          <span>{labelDate(selectedDate)} を表示中</span>
+          <button type="button" class="clear-btn" onClick={() => setSelectedDate(null)} aria-label="日付選択を解除">
+            <Icon name="x" size={14} />
+          </button>
         </div>
       )}
       {list == null ? (
@@ -122,11 +272,18 @@ export function RecruitListPage() {
             スタジオ予約を登録
           </button>
         </div>
-      ) : (
+      ) : selectedDate ? (
         <div class={`ticket-grid${selecting ? ' picking' : ''}`}>
           {list.map((v) =>
             selecting ? (
-              <PickRow key={v.practice.id} v={v} enabled={canPickForRemind(v, today)} on={picked.includes(v.practice.id)} onToggle={() => togglePick(v.practice.id)} />
+              <PickRow
+                key={v.practice.id}
+                v={v}
+                showBooker={admin && scope === 'all'}
+                enabled={canPickForRemind(v, today)}
+                on={picked.includes(v.practice.id)}
+                onToggle={() => togglePick(v.practice.id)}
+              />
             ) : (
               <SwipeRow
                 key={v.practice.id}
@@ -135,29 +292,116 @@ export function RecruitListPage() {
                 onOpen={(o) => setOpened(o ? v.practice.id : null)}
                 onDelete={() => remove(v)}
               >
-                <RecruitTicket v={v} />
+                <RecruitTicket v={v} showBooker={admin && scope === 'all'} />
               </SwipeRow>
             ),
           )}
+        </div>
+      ) : (
+        <div class={selecting ? 'picking' : undefined}>
+          {monthGroups.map((m) => {
+            const mKey = `month:${m.month}`;
+            const isMOpen = !collapsedKeys.has(mKey);
+            return (
+              <section key={m.month} class="schedule-group">
+                <button
+                  type="button"
+                  class="schedule-group-head month"
+                  onClick={() => toggleCollapse(mKey)}
+                  data-open={isMOpen}
+                  aria-expanded={isMOpen}
+                >
+                  <span class="chevron-icon">
+                    <Icon name="chevron" size={16} />
+                  </span>
+                  <span>{m.label}</span>
+                  <span class="group-count">{m.totalCount}件</span>
+                </button>
+                <div class="schedule-group-body" data-open={isMOpen}>
+                  {m.weeks.map((w) => {
+                    const wKey = `week:${m.month}:${w.start}`;
+                    const isWOpen = !collapsedKeys.has(wKey);
+                    return (
+                      <div key={wKey} class="schedule-subgroup">
+                        <button
+                          type="button"
+                          class="schedule-group-head week"
+                          onClick={() => toggleCollapse(wKey)}
+                          data-open={isWOpen}
+                          aria-expanded={isWOpen}
+                        >
+                          <span class="chevron-icon">
+                            <Icon name="chevron" size={14} />
+                          </span>
+                          <span>{w.label}</span>
+                          <span class="group-count">{w.items.length}件</span>
+                        </button>
+                        <div class="schedule-group-body" data-open={isWOpen}>
+                          <div class="ticket-grid">
+                            {w.items.map((v) =>
+                              selecting ? (
+                                <PickRow
+                                  key={v.practice.id}
+                                  v={v}
+                                  showBooker={admin && scope === 'all'}
+                                  enabled={canPickForRemind(v, today)}
+                                  on={picked.includes(v.practice.id)}
+                                  onToggle={() => togglePick(v.practice.id)}
+                                />
+                              ) : (
+                                <SwipeRow
+                                  key={v.practice.id}
+                                  open={opened === v.practice.id}
+                                  anyOpen={opened != null}
+                                  onOpen={(o) => setOpened(o ? v.practice.id : null)}
+                                  onDelete={() => remove(v)}
+                                >
+                                  <RecruitTicket v={v} showBooker={admin && scope === 'all'} />
+                                </SwipeRow>
+                              ),
+                            )}
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </section>
+            );
+          })}
         </div>
       )}
 
       {selecting && (
         <div class="pick-bar">
-          <button class="btn primary block" disabled={busy || picked.length === 0} onClick={chooseTargets}>
-            <Icon name="send" size={18} />
-            {picked.length > 0 ? `${picked.length}件の募集を送る` : '募集を送る予約情報を選ぶ'}
-          </button>
+          <div class="pick-bar-row">
+            <button class="btn" disabled={busy || picked.length === 0} onClick={sharePickedLink}>
+              <Icon name="link" size={18} />
+              リンクを作成
+            </button>
+            <button class="btn primary grow" disabled={busy || picked.length === 0} onClick={chooseTargets}>
+              <Icon name="send" size={18} />
+              {picked.length > 0 ? `${picked.length}件を共有` : '予約情報を選ぶ'}
+            </button>
+          </div>
         </div>
       )}
 
       {choosing && (
-        <div class="overlay" role="dialog" aria-modal="true" aria-label="募集を送るグループ">
+        <div
+          class="overlay"
+          role="dialog"
+          aria-modal="true"
+          aria-label="グループに共有"
+          onClick={(e) => {
+            if (!busy && e.target === e.currentTarget) setChoosing(false);
+          }}
+        >
           <div class="dialog">
-            <h3>募集を送る</h3>
-            <p class="muted">{pickedViews.length}件の予約情報を、選んだグループに送ります</p>
+            <h3>グループに共有</h3>
+            <p class="muted">{pickedViews.length}件の予約情報を、選んだグループにBotから共有します</p>
             {myGroups.length === 0 ? (
-              <p class="note">Botをグループに招待すると送れます</p>
+              <p class="note">Botをグループに招待すると共有できます</p>
             ) : (
               <div class="chips">
                 {myGroups.map((g) => (
@@ -172,12 +416,19 @@ export function RecruitListPage() {
                 ))}
               </div>
             )}
-            <div class="btn-row">
-              <button class="btn" disabled={busy} onClick={() => setChoosing(false)}>
-                キャンセル
+            <div class="dialog-actions">
+              <button class="btn primary block" disabled={busy || targets.length === 0} onClick={remindPicked}>
+                <Icon name="send" size={18} />
+                {targets.length > 0 ? `${targets.length}グループに共有` : 'グループに共有'}
               </button>
-              <button class="btn primary" disabled={busy || targets.length === 0} onClick={remindPicked}>
-                {targets.length > 0 ? `${targets.length}グループに送る` : '送る'}
+              {canShareTargetPicker() && (
+                <button type="button" class="btn block" disabled={busy} onClick={sharePickedCards}>
+                  <Icon name="share" size={18} />
+                  LINEでトークを選んで共有
+                </button>
+              )}
+              <button class="btn plain block" disabled={busy} onClick={() => setChoosing(false)}>
+                キャンセル
               </button>
             </div>
           </div>
@@ -197,11 +448,23 @@ export function RecruitListPage() {
   );
 }
 
-/** 「選ぶ」の間のチケット。押すと選ぶ／外す。募集を送れないもの（満員・未募集など）は薄くして選べない */
-function PickRow({ v, enabled, on, onToggle }: { v: PracticeView; enabled: boolean; on: boolean; onToggle: () => void }) {
+/** 「選ぶ」の間のチケット。押すと選ぶ／外す。募集を送れないもの（満員など）は薄くして選べない */
+function PickRow({
+  v,
+  showBooker,
+  enabled,
+  on,
+  onToggle,
+}: {
+  v: PracticeView;
+  showBooker: boolean;
+  enabled: boolean;
+  on: boolean;
+  onToggle: () => void;
+}) {
   return (
     <button class={`pick-row${on ? ' on' : ''}`} role="checkbox" aria-checked={on} aria-disabled={!enabled} disabled={!enabled} onClick={onToggle}>
-      <RecruitTicket v={v} />
+      <RecruitTicket v={v} showBooker={showBooker} />
       <span class="pick-mark" aria-hidden="true">
         {on && <Icon name="check" size={16} />}
       </span>
@@ -209,10 +472,10 @@ function PickRow({ v, enabled, on, onToggle }: { v: PracticeView; enabled: boole
   );
 }
 
-function RecruitTicket({ v }: { v: PracticeView }) {
+function RecruitTicket({ v, showBooker }: { v: PracticeView; showBooker: boolean }) {
   const { me } = useApp();
   const p = v.practice;
-  const open = () => go(`/recruit/${encodeURIComponent(p.id)}`);
+  const open = () => go(`/p/${encodeURIComponent(p.id)}`);
   const targetGroups =
     v.groupNames.length > 0
       ? v.groupNames
@@ -248,17 +511,20 @@ function RecruitTicket({ v }: { v: PracticeView }) {
         <div class="ticket-groups-row">
           <div class="ticket-groups">
             {hasGroups ? (
-              targetGroups.map((name) => (
-                <span class="label" key={name}>
-                  {name}
-                </span>
-              ))
+              <>
+                <span class="recruited-label">募集済</span>
+                {targetGroups.map((name) => (
+                  <span class="label" key={name}>
+                    {name}
+                  </span>
+                ))}
+              </>
             ) : (
               <span class="unrecruited-label">未募集</span>
             )}
           </div>
         </div>
-        <TicketSub booker={v.bookerName} date={p.date} studio={p.studio} />
+        <TicketSub booker={showBooker ? v.bookerName : null} date={p.date} studio={p.studio} />
       </button>
     </article>
   );

@@ -187,9 +187,9 @@ describe('設定', () => {
     // ルール未設定のスタジオ
     expect(computeCancelDeadline('2026-11-02', '不明なスタジオ', settings.cancelRules)).toBeNull();
   });
-  it('警告時刻', () => {
+  it('警告時刻（無料キャンセル期限の24時間前）', () => {
     expect(cancelWarningAt('2026-10-21', { studio: 'worcle', daysBefore: 4, time: '10:00' }).toISOString()).toBe(
-      '2026-10-17T01:00:00.000Z',
+      '2026-10-16T01:00:00.000Z',
     );
   });
 });
@@ -457,9 +457,10 @@ describe('Flex Message', () => {
       pastCount: 0,
       createdAt: '',
     };
-    // 「登録して募集」はアプリを開き、内容を確かめて予約ごとに募集先を選ぶ
+    // 送り先が決まっているときは1タップPostback＋「内容・送り先を編集」URIを出す
     const one = JSON.stringify(confirmCard({ draft: { ...base, groups: ['G1'] }, groups: settings.groups, practices: [], appUrl }));
-    expect(one).toContain(`"label":"登録して募集","uri":"${appUrl}?draft=d1&recruit=1"`);
+    expect(one).toContain('"label":"チームAに登録して募集","data":"a=confirm&d=d1&r=1"');
+    expect(one).toContain(`"label":"内容・送り先を編集","uri":"${appUrl}?draft=d1&recruit=1"`);
     expect(one).toContain('"label":"登録のみ","data":"a=confirm&d=d1"');
     expect(one).toContain('"label":"やめる"');
     expect(one).not.toContain('修正して登録');

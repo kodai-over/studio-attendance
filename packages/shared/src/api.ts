@@ -139,6 +139,8 @@ export interface ApiActions {
   /** 選んだ予約情報を、選んだグループ（本人が入っているグループ）にまとめて再募集する。グループごとに1枚のカードで送り、送ったグループ名を返す */
   remindPractices: { params: { ids: string[]; groups: string[] }; result: string[] };
   setDisplayName: { params: { name: string }; result: Member };
+  setDefaultGroups: { params: { groups: string[] }; result: Member };
+  setSummaryTime: { params: { time: string }; result: Member };
   listMembers: { params: Record<string, never>; result: Member[] };
   updateMember: { params: { userId: string; patch: Partial<Pick<Member, 'name' | 'role' | 'defaultGroups' | 'groups'>> }; result: Member };
   listFeedback: { params: Record<string, never>; result: FeedbackView[] };

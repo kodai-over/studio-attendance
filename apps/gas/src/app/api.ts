@@ -414,6 +414,29 @@ const handlers: { [A in ApiAction]: Handler<A> } = {
     return { ...me, name: n };
   },
 
+  setDefaultGroups(ctx, me, { groups }) {
+    if (!Array.isArray(groups)) throw new UserError('グループの指定が不正です');
+    const known = new Set(ctx.store.settings().groups.map((g) => g.id));
+    const allowed = new Set(me.groups.filter((g) => known.has(g)));
+    const nextGroups = [...new Set(groups.filter((g) => known.has(g) && (isAdmin(me) || allowed.size === 0 || allowed.has(g))))];
+    ctx.withLock(() => ctx.store.saveMember({ ...(ctx.store.getMember(me.userId) ?? me), defaultGroups: nextGroups }));
+    return { ...me, defaultGroups: nextGroups };
+  },
+
+  setSummaryTime(ctx, me, { time }) {
+    const raw = typeof time === 'string' ? time.trim() : '';
+    let nextTime: string;
+    if (raw === 'off') {
+      nextTime = 'off';
+    } else {
+      const normalized = normalizeTime(raw);
+      if (!normalized || !/^\d{2}:00$/.test(normalized)) throw new UserError('通知時刻が不正です');
+      nextTime = normalized;
+    }
+    ctx.withLock(() => ctx.store.saveMember({ ...(ctx.store.getMember(me.userId) ?? me), summaryTime: nextTime }));
+    return { ...me, summaryTime: nextTime };
+  },
+
   listMembers(ctx, me) {
     requireAdmin(me);
     return ctx.store.members();

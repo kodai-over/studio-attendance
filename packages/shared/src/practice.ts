@@ -96,9 +96,14 @@ export function findCancelRule(rules: CancelRule[], studio: string): CancelRule 
   return hits[0] ?? null;
 }
 
-/** キャンセル期限前警告を出す時刻 */
-export function cancelWarningAt(date: string, rule: CancelRule): Date {
+/** 無料キャンセル期限の日時 */
+export function cancelDeadlineAt(date: string, rule: CancelRule): Date {
   return jstDateTime(addDays(date, -rule.daysBefore), rule.time);
+}
+
+/** キャンセル期限前警告を出す時刻（無料キャンセル期限の24時間前） */
+export function cancelWarningAt(date: string, rule: CancelRule): Date {
+  return new Date(cancelDeadlineAt(date, rule).getTime() - 24 * 60 * 60 * 1000);
 }
 
 export interface CancelDeadline {
@@ -127,7 +132,7 @@ export function computeCancelDeadline(
   const rule = findCancelRule(rules, studio);
   if (!rule) return null;
   const deadlineDate = addDays(practiceDate, -rule.daysBefore);
-  const deadlineDateTime = cancelWarningAt(practiceDate, rule);
+  const deadlineDateTime = cancelDeadlineAt(practiceDate, rule);
   const diffMs = deadlineDateTime.getTime() - now.getTime();
   const isPast = diffMs <= 0;
   const isSoon = !isPast && diffMs <= 24 * 60 * 60 * 1000;

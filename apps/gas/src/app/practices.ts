@@ -516,6 +516,7 @@ export function recordAnswer(ctx: Ctx, practiceId: string, who: Respondent, answ
     if (answer === '行く' && existing?.answer !== '行く' && p.max != null && p.max > 0 && going >= p.max) {
       return { ok: false as const, reason: '満員です' };
     }
+    const prevAnswer = existing ? (existing.answer !== answer ? existing.answer : existing.prevAnswer) : undefined;
     ctx.store.saveAttendance({
       practiceId: p.id,
       participant: who.participant,
@@ -524,6 +525,7 @@ export function recordAnswer(ctx: Ctx, practiceId: string, who: Respondent, answ
       via: existing?.via ?? who.via,
       addedBy: existing?.addedBy ?? who.addedBy,
       answer,
+      ...(prevAnswer ? { prevAnswer } : {}),
       updatedAt: ctx.now().toISOString(),
     });
     refreshStatus(ctx, p);

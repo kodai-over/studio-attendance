@@ -104,13 +104,29 @@ export function confirmCard({ draft, groups, practices, appUrl }: ConfirmCardInp
   const canRegister = draft.incomplete.length === 0 && draft.items.some((i) => i.kind !== 'duplicate');
   const canRecruit = canRegister && groups.length > 0 && draft.items.some((i) => i.kind === 'new');
 
+  const defaultTargets = groups.filter((g) => draft.groups.includes(g.id));
   const buttons: Node[] = [];
-  if (canRecruit) {
+  if (canRecruit && defaultTargets.length > 0) {
+    const groupText = defaultTargets.map((g) => g.name).join('・');
+    const shortName = [...groupText].length > 16 ? [...groupText].slice(0, 16).join('') + '…' : groupText;
+    const directLabel = `${shortName}に登録して募集`;
     buttons.push({
       type: 'button',
       style: 'primary',
       color: GREEN,
-      // アプリで内容を確かめ、予約ごとに募集先を選んでから送る（読み間違いのまま募集が流れないように）
+      action: { type: 'postback', label: directLabel, data: encodePostback({ a: 'confirm', d: draft.id, r: '1' }), displayText: directLabel },
+    });
+    buttons.push({
+      type: 'button',
+      style: 'secondary',
+      action: { type: 'uri', label: '内容・送り先を編集', uri: appLink(appUrl, { draft: draft.id, recruit: '1' }) },
+    });
+  } else if (canRecruit) {
+    buttons.push({
+      type: 'button',
+      style: 'primary',
+      color: GREEN,
+      // 送り先が決まっていないときはアプリで選んでから送る
       action: { type: 'uri', label: '登録して募集', uri: appLink(appUrl, { draft: draft.id, recruit: '1' }) },
     });
   }
@@ -137,11 +153,13 @@ export function confirmCard({ draft, groups, practices, appUrl }: ConfirmCardInp
   });
   const note = !canRegister
     ? []
-    : canRecruit
-      ? [text('「登録して募集」ではアプリが開き、内容を確かめて予約情報ごとに送り先を選べます。', { size: 'xs', color: GRAY })]
-      : groups.length > 0
-        ? [text('グループへの募集は、登録したあとアプリの「募集」からもできます。', { size: 'xs', color: GRAY })]
-        : [];
+    : canRecruit && defaultTargets.length > 0
+      ? [text('内容が正しければ1タップで登録して募集できます。送り先や内容を変えたいときは「内容・送り先を編集」を押してください。', { size: 'xs', color: GRAY })]
+      : canRecruit
+        ? [text('「登録して募集」ではアプリが開き、内容を確かめて予約情報ごとに送り先を選べます。', { size: 'xs', color: GRAY })]
+        : groups.length > 0
+          ? [text('グループへの募集は、登録したあとアプリの「募集」からもできます。', { size: 'xs', color: GRAY })]
+          : [];
 
   return {
     type: 'flex',
@@ -531,5 +549,34 @@ export function practiceCancellationMessage(
   return {
     type: 'text',
     text: lines.join('\n'),
+  };
+}
+
+export interface DailySummaryEntry {
+  practice: Pick<Practice, 'id' | 'date' | 'start' | 'end' | 'studio' | 'room'>;
+  goingCount: number;
+  changes: { name: string; answer: Answer; prevAnswer?: Answer }[];
+}
+
+const SUMMARY_ANSWER_TEXT: Record<Answer, string> = {
+  行く: '○',
+  保留: '△',
+  行かない: '✕',
+};
+
+/** 予約者宛ての1日1回の回答変更サマリーメッセージ */
+export function dailySummaryMessage(entries: DailySummaryEntry[], appUrl: string): LineMessage {
+  const blocks = entries.map((e) => {
+    const header = `■ ${practiceSummary(e.practice)}（現在 ${e.goingCount}人）`;
+    const rows = e.changes.map((c) =>
+      c.prevAnswer && c.prevAnswer !== c.answer
+        ? `  ・${c.name}: ${SUMMARY_ANSWER_TEXT[c.prevAnswer]} → ${SUMMARY_ANSWER_TEXT[c.answer]}`
+        : `  ・${c.name}: ${SUMMARY_ANSWER_TEXT[c.answer]}`,
+    );
+    return [header, ...rows].join('\n');
+  });
+  return {
+    type: 'text',
+    text: ['【回答の更新まとめ】', ...blocks, '', appUrl].join('\n'),
   };
 }

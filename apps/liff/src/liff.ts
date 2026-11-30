@@ -5,6 +5,7 @@ import GetAccessToken from '@line/liff/get-access-token';
 import GetContext from '@line/liff/get-context';
 import GetIDToken from '@line/liff/get-id-token';
 import GetProfile from '@line/liff/get-profile';
+import IsApiAvailable from '@line/liff/is-api-available';
 import IsInClient from '@line/liff/is-in-client';
 import IsLoggedIn from '@line/liff/is-logged-in';
 import Login from '@line/liff/login';
@@ -12,6 +13,8 @@ import Logout from '@line/liff/logout';
 import OpenWindow from '@line/liff/open-window';
 import Permission from '@line/liff/permission';
 import SendMessages from '@line/liff/send-messages';
+import ShareTargetPicker from '@line/liff/share-target-picker';
+import type { LineMessage } from '@studio-attendance/shared';
 import { MOCK, configureAuth, markReady } from './api';
 
 liff
@@ -21,11 +24,13 @@ liff
   .use(new GetAccessToken())
   .use(new GetIDToken())
   .use(new GetProfile())
+  .use(new IsApiAvailable())
   .use(new IsInClient())
   .use(new OpenWindow())
   .use(new CloseWindow())
   .use(new GetContext())
   .use(new SendMessages())
+  .use(new ShareTargetPicker())
   .use(new Permission());
 
 const LIFF_ID = import.meta.env.VITE_LIFF_ID as string;
@@ -288,4 +293,34 @@ export async function sendToChat(text: string) {
   const { state } = await liff.permission.query('chat_message.write').catch(() => ({ state: 'granted' }));
   if (state === 'prompt') await liff.permission.requestAll().catch((e) => console.error(e));
   await liff.sendMessages([{ type: 'text', text }]);
+}
+
+/** 共有用のアプリベースURL（本番は LIFF URL、モック・ローカルは現在のURL） */
+export function appBaseUrl(): string {
+  if (!MOCK && LIFF_ID) return `https://liff.line.me/${LIFF_ID}`;
+  if (typeof location !== 'undefined') return `${location.origin}${location.pathname}`;
+  return 'https://example.com/';
+}
+
+/** LINEの送信先選択画面（shareTargetPicker）が使えるか */
+export function canShareTargetPicker(): boolean {
+  if (MOCK) return true;
+  try {
+    return liff.isApiAvailable('shareTargetPicker');
+  } catch {
+    return false;
+  }
+}
+
+/** LINEの送信先選択画面を開いて募集カード（Flex Message）を直接送信する（無料枠を消費しない） */
+export async function shareFlexMessages(messages: LineMessage[]): Promise<'sent' | 'cancelled'> {
+  if (MOCK) {
+    console.info('[mock shareTargetPicker]', messages);
+    return 'sent';
+  }
+  if (!canShareTargetPicker()) {
+    throw new Error('この環境ではLINEの直接カード送信が使えません（LINE DevelopersでShare Target Pickerを有効にしてください）');
+  }
+  const res = await liff.shareTargetPicker(messages as never);
+  return res ? 'sent' : 'cancelled';
 }

@@ -2,7 +2,7 @@
  * スプレッドシートの4シートの列と、行⇄データの変換。
  * 列は見出し名で引くので、管理者が列を並べ替えても動く。
  */
-import { DEFAULT_FEES, DEFAULT_STUDIOS, formatFeeValue, parseFeeValue, type Attendance, type Feedback, type Member, type Practice, type Settings, type StudioDef } from '@studio-attendance/shared';
+import { DEFAULT_FEES, DEFAULT_STUDIOS, formatFeeValue, isAnswer, parseFeeValue, type Attendance, type Feedback, type Member, type Practice, type Settings, type StudioDef } from '@studio-attendance/shared';
 
 export type Row = Record<string, string>;
 
@@ -23,11 +23,11 @@ export const SHEETS = {
   },
   attendance: {
     name: '出欠',
-    headers: ['練習ID', '参加者', '表示名', '種別', '登録経路', '追加した人', '回答', '更新日時'],
+    headers: ['練習ID', '参加者', '表示名', '種別', '登録経路', '追加した人', '回答', '前回回答', '更新日時'],
   },
   members: {
     name: 'メンバー',
-    headers: ['LINEユーザーID', '表示名', '権限', 'ふだんの送り先グループ', '所属グループ'],
+    headers: ['LINEユーザーID', '表示名', '権限', 'ふだんの送り先グループ', '所属グループ', '回答通知時刻', '回答通知済日時'],
   },
   settings: {
     name: '設定',
@@ -91,6 +91,7 @@ export function practiceToRow(p: Practice, bookerName?: string): Row {
 }
 
 export function rowToAttendance(r: Row): Attendance {
+  const prev = (r['前回回答'] ?? '').trim();
   return {
     practiceId: r['練習ID'],
     participant: r['参加者'],
@@ -99,6 +100,7 @@ export function rowToAttendance(r: Row): Attendance {
     via: (r['登録経路'] || 'ボタン') as Attendance['via'],
     addedBy: r['追加した人'] ?? '',
     answer: (r['回答'] || '行く') as Attendance['answer'],
+    ...(isAnswer(prev) ? { prevAnswer: prev } : {}),
     updatedAt: r['更新日時'] ?? '',
   };
 }
@@ -112,17 +114,22 @@ export function attendanceToRow(a: Attendance): Row {
     登録経路: a.via,
     追加した人: a.addedBy,
     回答: a.answer,
+    前回回答: a.prevAnswer ?? '',
     更新日時: a.updatedAt,
   };
 }
 
 export function rowToMember(r: Row): Member {
+  const summaryTime = (r['回答通知時刻'] ?? '').trim();
+  const summarySentAt = (r['回答通知済日時'] ?? '').trim();
   return {
     userId: r['LINEユーザーID'],
     name: r['表示名'] ?? '',
     role: (r['権限'] || '一般') as Member['role'],
     defaultGroups: list(r['ふだんの送り先グループ'] ?? ''),
     groups: list(r['所属グループ'] ?? ''),
+    ...(summaryTime ? { summaryTime } : {}),
+    ...(summarySentAt ? { summarySentAt } : {}),
   };
 }
 
@@ -133,6 +140,8 @@ export function memberToRow(m: Member): Row {
     権限: m.role,
     ふだんの送り先グループ: m.defaultGroups.join(','),
     所属グループ: m.groups.join(','),
+    回答通知時刻: m.summaryTime ?? '',
+    回答通知済日時: m.summarySentAt ?? '',
   };
 }
 

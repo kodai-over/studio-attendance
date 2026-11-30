@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { Group, PracticeView } from '@studio-attendance/shared';
 import {
+  buildSummaryAnswerShareData,
   canPickForRemind,
   canRemindGroup,
   filterAvailableGroups,
@@ -169,13 +170,23 @@ describe('まとめて募集を送る', () => {
     return { ...v, groupNames, practice: { ...v.practice, groups: ['G1'], ...over } };
   };
 
-  it('選べるのは、自分で送れる・募集済・募集中・開始前の予約情報だけ', () => {
+  it('選べるのは、自分で送れる・募集中・開始前の予約情報（未募集も含む）', () => {
     expect(canPickForRemind(mk(), '2026-11-10')).toBe(true);
+    expect(canPickForRemind(mk({ groups: [] }), '2026-11-10')).toBe(true);
     expect(canPickForRemind(mk({}, false), '2026-11-10')).toBe(false);
-    expect(canPickForRemind(mk({ groups: [] }), '2026-11-10')).toBe(false);
     expect(canPickForRemind(mk({ status: '満員' }), '2026-11-10')).toBe(false);
     expect(canPickForRemind(mk({ status: '中止' }), '2026-11-10')).toBe(false);
     expect(canPickForRemind(mk({ date: '2026-11-09' }), '2026-11-10')).toBe(false);
+  });
+
+  it('選んだ複数の予約情報から、日時順のまとめ回答リンクと案内文を生成する', () => {
+    const p1 = mk({ id: 'p2', date: '2026-11-12', start: '19:00', end: '21:00', studio: 'worcle', room: '202' });
+    const p2 = mk({ id: 'p1', date: '2026-11-10', start: '18:00', end: '20:00', studio: 'BUZZ', room: 'Ast' });
+    const data = buildSummaryAnswerShareData([p1, p2], 'https://liff.line.me/test');
+    expect(data.url).toBe('https://liff.line.me/test?r=p1&r=p2');
+    expect(data.text).toContain('11/10');
+    expect(data.text).toContain('11/12');
+    expect(data.text.indexOf('11/10')).toBeLessThan(data.text.indexOf('11/12'));
   });
 
   it('送り先の初期値は、選んだ予約情報の募集済のグループのうち、自分が選べるもの', () => {

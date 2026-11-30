@@ -2,7 +2,8 @@ import { useEffect, useState } from 'preact/hooks';
 import { addDays, defaultFee, endAfterStart, labelDate, MAX_SCREENSHOTS, skippedNote, toJstDate, type DraftItemKind, type NewPracticeInput, type Reservation } from '@studio-attendance/shared';
 import { api } from '../api';
 import { RoomInfo, RoomSelect, StudioSelect } from '../components/StudioRoom';
-import { filterAvailableGroups } from './recruitLogic';
+import { appBaseUrl, shareLink } from '../liff';
+import { buildSummaryAnswerShareData, filterAvailableGroups } from './recruitLogic';
 import { BusyOverlay, Icon, ParsingProgressOverlay, Spinner, TopBar, go, useApp, useRunner } from '../ui';
 
 interface FormRow {
@@ -94,7 +95,13 @@ export function RegisterPage({ draftId, recruit = false }: { draftId: string | n
   const [phase, setPhase] = useState<null | 'readingImage' | 'readingText' | 'saving'>(null);
   // 送り先に選べるのは、本人が入っているグループ（Bot も入っているもの）だけ。募集の画面と同じ
   const myGroups = filterAvailableGroups(me.groups, me.member.groups);
-  const [rows, setRows] = useState<FormRow[]>(() => [emptyRow({ date: addDays(toJstDate(new Date()), 7) })]);
+  const myGroupIdSet = new Set(myGroups.map((g) => g.id));
+  const initialGroups = (() => {
+    const defaults = me.member.defaultGroups.filter((id) => myGroupIdSet.has(id));
+    if (defaults.length > 0) return defaults;
+    return myGroups.length === 1 ? [myGroups[0].id] : [];
+  })();
+  const [rows, setRows] = useState<FormRow[]>(() => [emptyRow({ date: addDays(toJstDate(new Date()), 7), groups: initialGroups })]);
   // 募集先は予約ごとに、その予約の欄で選ぶ（空なら登録だけ）。2件以上なら下でまとめて付け外しもできる
   // 延長（既存の練習を伸ばす）と登録済みの予約には募集を送らないので、選べるのは新しく登録する予約だけ
   const pickable = (r: FormRow) => r.kind !== 'duplicate' && r.kind !== 'extension';
@@ -170,7 +177,10 @@ export function RegisterPage({ draftId, recruit = false }: { draftId: string | n
     const res = await run(() => api('parseReservations', params));
     setPhase(null);
     if (!res) return false;
-    const next = [...res.items.map((i) => fromReservation(i.reservation, i.kind, [], i.parts)), ...res.incomplete.map((r) => fromReservation(r, 'incomplete'))];
+    const next = [
+      ...res.items.map((i) => fromReservation(i.reservation, i.kind, i.kind === 'new' ? initialGroups : [], i.parts)),
+      ...res.incomplete.map((r) => fromReservation(r, 'incomplete', initialGroups)),
+    ];
     // 登録済み・終了した予約はサーバーで除かれている。件数だけ伝える
     const skipped = skippedNote(res);
     if (next.length === 0) {
@@ -199,7 +209,7 @@ export function RegisterPage({ draftId, recruit = false }: { draftId: string | n
     }
   };
 
-  const submit = async () => {
+  const submit = async (withLink = false) => {
     const items: NewPracticeInput[] = rows
       .filter((r) => r.kind !== 'duplicate')
       .map((r) => ({
@@ -212,24 +222,37 @@ export function RegisterPage({ draftId, recruit = false }: { draftId: string | n
         max: r.max.trim() ? Number(r.max) : null,
         min: r.min.trim() ? Number(r.min) : null,
         memo: r.memo,
-        groups: pickable(r) ? r.groups : [],
+        groups: !withLink && pickable(r) ? r.groups : [],
       }));
     if (items.length === 0) return toast('登録する予約情報がありません', true);
-    if (me.actAs === 'test' && recruiting && !confirm('確認用アカウント「admin」として、グループに募集を送ります。よろしいですか？')) return;
+    if (!withLink && me.actAs === 'test' && recruiting && !confirm('確認用アカウント「admin」として、グループに共有します。よろしいですか？')) return;
     setPhase('saving');
     const res = await run(() => api('createPractices', { items, groups: [], draftId: draftId ?? undefined }));
     setPhase(null);
     if (!res) return;
     if (res.practices) setPractices(res.practices, true); // 一覧を取り直さずにすぐ反映
+
+    if (withLink) {
+      const targetIds = [...res.created, ...res.extended];
+      const createdViews = (res.practices ?? []).filter((v) => targetIds.includes(v.practice.id));
+      if (createdViews.length > 0) {
+        const shareRes = await shareLink(buildSummaryAnswerShareData(createdViews, appBaseUrl()));
+        toast(shareRes === 'copied' ? `${createdViews.length}件を登録し、リンクをコピーしました` : `${createdViews.length}件を登録しました`);
+      } else {
+        toast('登録しました');
+      }
+      go('/recruit');
+      return;
+    }
+
     const parts = [
-      res.created.length && (res.recruited?.length ? `${res.created.length}件を登録して募集しました` : `${res.created.length}件を登録しました`),
+      res.created.length && (res.recruited?.length ? `${res.created.length}件を登録して共有しました` : `${res.created.length}件を登録しました`),
       res.extended.length && `${res.extended.length}件を延長しました`,
       res.skipped.length && `${res.skipped.length}件は登録済みでした`,
     ].filter(Boolean);
     const names = (ids: string[]) => ids.map((g) => me.groups.find((x) => x.id === g)?.name ?? g).join('、');
-    if (res.notRecruited?.length) toast(`${parts.join('・')}。${names(res.notRecruited)}には募集を送れませんでした（アプリの「募集」から送り直せます）`, true);
+    if (res.notRecruited?.length) toast(`${parts.join('・')}。${names(res.notRecruited)}には共有できませんでした（予約管理から送り直せます）`, true);
     else toast(parts.join('・') || '登録しました');
-    // 登録は「募集」の中にあるので、続けて募集できるよう「募集」に戻る
     go('/recruit');
   };
 
@@ -385,9 +408,15 @@ export function RegisterPage({ draftId, recruit = false }: { draftId: string | n
       {recruit && !recruiting && myGroups.length > 0 && (
         <p class="note section-gap">募集するときは、予約情報ごとに「送り先」を選んでください</p>
       )}
-      <button class="btn primary block submit" disabled={busy} onClick={submit}>
-        {recruiting ? <><Icon name="send" size={18} />登録して募集</> : <><Icon name="check" size={18} />登録</>}
-      </button>
+      <div class="submit-stack">
+        <button class="btn primary block" disabled={busy} onClick={() => submit(false)}>
+          {recruiting ? <><Icon name="send" size={18} />登録してグループに共有</> : <><Icon name="check" size={18} />登録</>}
+        </button>
+        <button class="btn block" disabled={busy} onClick={() => submit(true)}>
+          <Icon name="link" size={18} />
+          登録してリンクを作成
+        </button>
+      </div>
     </>
   );
 }
