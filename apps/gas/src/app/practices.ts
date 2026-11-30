@@ -2,6 +2,7 @@ import {
   canEditPractice,
   canExtendPractice,
   canRegister,
+  canSeePractice,
   canonicalizeStudio,
   classifyReservations,
   defaultFee,
@@ -16,6 +17,7 @@ import {
   sortPractices,
   toJstDate,
   toJstTime,
+  TEST_MEMBER_ID,
   type Answer,
   type AttendeeKind,
   type CreateResult,
@@ -81,14 +83,60 @@ export function noteGroupMember(ctx: Ctx, groupId: string, userId: string): void
   ctx.kv.put(mark, '1', IN_GROUP_TTL);
 }
 
-/** グループを抜けた人を、そのグループのメンバーから外す */
+/** グループを抜けた人を、そのグループのメンバーとふだんの送り先から外す */
 export function forgetGroupMember(ctx: Ctx, groupId: string, userId: string): void {
   ctx.kv.remove(inGroupKey(groupId, userId));
-  if (!ctx.store.getMember(userId)?.groups.includes(groupId)) return;
+  const cur = ctx.store.getMember(userId);
+  if (!cur?.groups.includes(groupId) && !cur?.defaultGroups.includes(groupId)) return;
   ctx.withLock(() => {
     const m = ctx.store.getMember(userId);
-    if (m?.groups.includes(groupId)) ctx.store.saveMember({ ...m, groups: m.groups.filter((g) => g !== groupId) });
+    if (m && (m.groups.includes(groupId) || m.defaultGroups.includes(groupId))) {
+      ctx.store.saveMember({
+        ...m,
+        groups: m.groups.filter((g) => g !== groupId),
+        defaultGroups: m.defaultGroups.filter((g) => g !== groupId),
+      });
+    }
   });
+}
+
+/** グループの合言葉を新しく作り直す（複数人トークのメンバー退出時など、過去のカードURLを無効化する） */
+export function rotateGroupKey(ctx: Ctx, groupId: string): void {
+  ctx.withLock(() => {
+    const s = ctx.store.settings();
+    const g = s.groups.find((x) => x.id === groupId);
+    if (!g) return;
+    g.key = ctx.uuid();
+    ctx.store.saveSettings(s);
+  });
+}
+
+const LINE_SYNC_TTL = 5 * 60;
+const lineSyncKey = (userId: string) => `linesync:${userId}`;
+
+/**
+ * 所属が空の非管理者メンバー（一般・予約者）について、Bot が参加している LINE グループ（C 始まり）での実在籍を LINE API で確認して補完する。
+ * 既存のメンバーが未記録のまま締め出されるのを防ぎつつ、未在籍の外部ユーザーからの連続問い合わせは 5 分キャッシュで抑える。
+ * LINE API の一時的な例外時はキャッシュを置かず、次回すぐ再試行できるようにする。
+ */
+export function syncMemberGroupsFromLine(ctx: Ctx, m: Member): Member {
+  if (isAdmin(m) || m.userId === TEST_MEMBER_ID || m.groups.length > 0) return m;
+  if (ctx.kv.get(lineSyncKey(m.userId))) return m;
+  const matched: string[] = [];
+  let hadError = false;
+  for (const g of ctx.store.settings().groups) {
+    if (!g.id.startsWith('C')) continue;
+    try {
+      if (ctx.line.groupMemberProfile(g.id, m.userId)) matched.push(g.id);
+    } catch (e) {
+      hadError = true;
+      ctx.log('syncMemberGroupsFromLine failed', g.id, m.userId, e);
+    }
+  }
+  if (!hadError) ctx.kv.put(lineSyncKey(m.userId), '1', LINE_SYNC_TTL);
+  if (matched.length === 0) return m;
+  for (const gid of matched) noteGroupMember(ctx, gid, m.userId);
+  return ctx.store.getMember(m.userId) ?? { ...m, groups: matched };
 }
 
 /** カードのリンクに付けるグループの合言葉。まだ無ければ作って設定に保存する。設定に無いグループなら null */
@@ -137,14 +185,37 @@ export function backfillGroupMembers(ctx: Ctx): number {
 // ---------------------------------------------------------------- 下書き（確認カード）
 
 const DRAFT_TTL = 6 * 60 * 60;
+const ALLOWED_IMAGE_MIMES = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'image/heic', 'image/heif']);
+/** 画像1枚あたりの base64 上限（約10.5MB バイナリ相当。Gemini インライン上限約20MBに収まる余裕値） */
+const MAX_IMAGE_BASE64_LEN = 14 * 1024 * 1024;
+/** ユーザーごとの読み取りレート制限（1分間に10回まで。ロックなしのベストエフォート抑止） */
+const READ_RATE_WINDOW_SEC = 60;
+const READ_RATE_LIMIT = 10;
 
-/** スクショか文章から予約を読み取る。スタジオ・部屋の一覧を手がかりとして渡す */
-export function readReservations(ctx: Ctx, input: ReaderInput): RawReservation[] {
+/** スクショか文章から予約を読み取る。設定済みのスタジオ・部屋一覧だけを手がかりとして渡す */
+export function readReservations(ctx: Ctx, input: ReaderInput, userId?: string): RawReservation[] {
+  const images = input.images.map((img) => {
+    const mime = typeof img?.mimeType === 'string' ? img.mimeType.split(';')[0].trim().toLowerCase() : '';
+    if (!ALLOWED_IMAGE_MIMES.has(mime)) {
+      throw new UserError('対応していない形式のスクショです');
+    }
+    if (typeof img.data !== 'string' || !img.data || img.data.length > MAX_IMAGE_BASE64_LEN) {
+      throw new UserError('スクショの容量が大きすぎます。画質を下げて送り直すか、アプリから入力してください');
+    }
+    return { mimeType: mime, data: img.data };
+  });
+  if (userId) {
+    // 厳密な上限ではなくスパム・課金乱用抑止のためのベストエフォート制限
+    const rateKey = `readrate:${userId}:${Math.floor(ctx.now().getTime() / (READ_RATE_WINDOW_SEC * 1000))}`;
+    const count = Number(ctx.kv.get(rateKey) ?? '0');
+    if (count >= READ_RATE_LIMIT) {
+      throw new UserError('短時間に読み取りが集中しています。少し時間をおいてお試しください');
+    }
+    ctx.kv.put(rateKey, String(count + 1), READ_RATE_WINDOW_SEC);
+  }
   const settings = ctx.store.settings();
-  const known = new Set(settings.studios.map((s) => s.name));
-  const others = [...new Set(ctx.store.practices().map((p) => p.studio))].filter((n) => n && !known.has(n));
-  const studios = [...settings.studios, ...others.map((name) => ({ name, aliases: [], rooms: [] }))];
-  return ctx.reader.read(input, { today: toJstDate(ctx.now()), studios });
+  // 他ユーザーが自由入力した過去予約の studio 名をプロンプトに混ぜない（間接プロンプトインジェクション防止）
+  return ctx.reader.read({ ...input, images }, { today: toJstDate(ctx.now()), studios: settings.studios });
 }
 
 /**
@@ -169,8 +240,8 @@ export function buildDraft(ctx: Ctx, booker: Member, raws: RawReservation[]): Dr
     else if (r) complete.push(r);
     else incomplete.push(canonicalizePartial(settings.studios, partial!));
   }
-  // 続いている予約をまとめ、登録済みのものを除いてから、料金が読めなかったものに標準料金を入れる
-  const classified = classifyFor(ctx.store.practices(), booker, complete);
+  // 続いている予約をまとめ、閲覧可能な登録済みのものを除いてから、料金が読めなかったものに標準料金を入れる
+  const classified = classifyFor(visiblePractices(ctx, booker), booker, complete);
   const items = classified.filter((i) => i.kind !== 'duplicate').map((i) => withDefaultFee(settings, i));
   return {
     id: ctx.uuid(),
@@ -182,6 +253,15 @@ export function buildDraft(ctx: Ctx, booker: Member, raws: RawReservation[]): Dr
     groups: defaultGroupsFor(booker, settings.groups.map((g) => g.id)),
     createdAt: ctx.now().toISOString(),
   };
+}
+
+/** そのメンバーから見える予約情報だけに絞る（他グループの予約の存在推測を防ぐ） */
+export function visiblePractices(ctx: Ctx, me: Member): Practice[] {
+  const att = ctx.store.attendance();
+  return ctx.store.practices().filter((p) => {
+    const inv = att.some((a) => a.practiceId === p.id && (a.participant === me.userId || a.addedBy === me.userId));
+    return canSeePractice(me, p, inv);
+  });
 }
 
 /** 予約を分類する。延長するのは登録する人が予約した練習（管理者ならどの練習も）だけ */
@@ -198,11 +278,12 @@ export function withDefaultFee<T extends { reservation: Reservation; parts?: Res
   return { ...item, reservation: { ...item.reservation, fee }, ...(parts ? { parts } : {}) };
 }
 
-/** ふだんの送り先。未設定でグループが1つしかなければ、そのグループにする */
+/** ふだんの送り先。未設定で、本人が送れるグループが1つしかなければ、そのグループにする */
 export function defaultGroupsFor(m: Member, groupIds: string[]): string[] {
   const mine = m.defaultGroups.filter((g) => groupIds.includes(g));
   if (mine.length > 0) return mine;
-  return groupIds.length === 1 ? groupIds : [];
+  const allowed = isAdmin(m) ? groupIds : groupIds.filter((g) => m.groups.includes(g));
+  return allowed.length === 1 ? allowed : [];
 }
 
 /** 読み取れなかった項目がある予約も、スタジオ名・部屋名だけは正式な名前にそろえる */
@@ -240,10 +321,20 @@ export function removeDraft(ctx: Ctx, id: string): void {
  * 練習を登録する。送り先グループを指定したときだけ、新しく登録した練習の募集をそのグループに流す。
  * 同じ練習IDは登録済みとして飛ばし、直後に続く予約は既存の練習の延長として更新する（募集は出さない）。
  */
+/** 1回の一括登録で受け付ける予約情報の上限件数 */
+const MAX_CREATE_PRACTICES = 30;
+
 export function createPractices(ctx: Ctx, booker: Member, inputs: NewPracticeInput[], groups: string[]): CreateResult {
-  if (!canRegister(booker)) throw new UserError('予約情報を登録できません');
+  if (!canRegister(booker)) throw new UserError('グループに所属すると予約情報を登録できます');
+  if (inputs.length > MAX_CREATE_PRACTICES) throw new UserError(`一度に登録できる予約情報は${MAX_CREATE_PRACTICES}件までです`);
   const settings = ctx.store.settings();
-  const known = (gs: string[]) => [...new Set(gs)].filter((g) => settings.groups.some((s) => s.id === g));
+  const canSendTo = (g: string) =>
+    isAdmin(booker) || booker.userId === TEST_MEMBER_ID || booker.groups.includes(g) || booker.defaultGroups.includes(g);
+  const known = (gs: string[]) => {
+    const uniq = [...new Set(gs)].filter((g) => settings.groups.some((s) => s.id === g));
+    if (uniq.some((g) => !canSendTo(g))) throw new UserError('所属しているグループにだけ送れます');
+    return uniq;
+  };
   const validGroups = known(groups);
   // 予約ごとに募集先を選んだときは、そちらを使う
   const groupsOf = (input: NewPracticeInput) => (Array.isArray(input.groups) ? known(input.groups) : validGroups);
@@ -251,8 +342,9 @@ export function createPractices(ctx: Ctx, booker: Member, inputs: NewPracticeInp
   const created: Practice[] = [];
 
   const normalized = inputs.map((input) => {
-    const r = normalizeReservation(input);
-    if (!r) throw new UserError(`入力が足りない予約情報があります（${input.date || '日付なし'}）`);
+    const raw = normalizeReservation(input);
+    if (!raw) throw new UserError(`入力が足りない予約情報があります（${input.date || '日付なし'}）`);
+    const r = { ...raw, studio: raw.studio.slice(0, 100), room: raw.room.slice(0, 50) };
     return { input, r: { ...r, fee: r.fee ?? defaultFee(settings, r) } };
   });
   // 確認画面の分類（classifyReservations は日時順に見る）と同じ結果になるよう、日時順に並べてから1件ずつ分類する
@@ -470,7 +562,7 @@ function draftPractice(ctx: Ctx, booker: Member, r: Reservation & { fee: number 
     booker: booker.userId,
     max: positiveOrNull(input.max),
     min: positiveOrNull(input.min),
-    memo: (input.memo ?? '').trim(),
+    memo: (input.memo ?? '').trim().slice(0, 1000),
     status: '募集中',
     groups,
     joinKey: ctx.uuid(),
@@ -543,11 +635,11 @@ export function refreshStatus(ctx: Ctx, p: Practice): void {
  * 募集の送り先に選べるか（まとめて・個別の「募集を送る」、お知らせの「再募集」）。
  * 本人が入っているグループ（Bot も入っているもの）。管理者はどのグループにも送れる。すでに募集済のグループと、本人のふだんの送り先は、入っているグループとして記録されていなくても選べる
  */
-export function canRemindTo(ctx: Ctx, me: Member | null, p: Pick<Practice, 'groups'>, groupId: string): boolean {
-  // 管理者は、これまでどおりBotが入っているグループならどこにでも送れる
-  if (isAdmin(me)) return true;
-  if ((me?.groups ?? []).includes(groupId) || p.groups.includes(groupId)) return true;
-  return me != null && defaultGroupsFor(me, ctx.store.settings().groups.map((g) => g.id)).includes(groupId);
+export function canRemindTo(_ctx: Ctx, me: Member | null, p: Pick<Practice, 'groups'>, groupId: string): boolean {
+  // 管理者（および管理者が切り替えた確認用アカウント）は Bot が入っているグループならどこにでも送れる
+  if (isAdmin(me) || me?.userId === TEST_MEMBER_ID) return true;
+  if (!me) return false;
+  return me.groups.includes(groupId) || p.groups.includes(groupId) || me.defaultGroups.includes(groupId);
 }
 
 /** カードに並べる再募集のボタンの数（多いとカードが長くなるので、募集済のグループを先に並べて切る） */

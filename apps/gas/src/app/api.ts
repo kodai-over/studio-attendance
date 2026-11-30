@@ -6,13 +6,16 @@ import {
   canRegister,
   canRemoveAttendance,
   canSeePractice,
+  deriveIcsKey,
   googleCalendarUrl,
   isActive,
   isAdmin,
   isAnswer,
+  maskJoinGuestId,
   minutes,
   normalizeTime,
   perPersonFee,
+  safeEqual,
   sortPractices,
   toJstDate,
   toJstTime,
@@ -35,7 +38,7 @@ import {
   type StudioDef,
 } from '@studio-attendance/shared';
 import { UserError, type Ctx, type RawReservation } from './ports';
-import { buildDraft, classifyFor, createPractices, ensureMember, inGroupKey, loadDraft, noteGroupMember, readReservations, recordAnswer, refreshStatus, remindRecruitMany, removeDraft, sendPracticeCancellation, sendRecruit, withDefaultFee } from './practices';
+import { buildDraft, canRemindTo, classifyFor, createPractices, ensureMember, inGroupKey, loadDraft, noteGroupMember, readReservations, recordAnswer, refreshStatus, remindRecruitMany, removeDraft, sendPracticeCancellation, sendRecruit, syncMemberGroupsFromLine, visiblePractices, withDefaultFee } from './practices';
 
 /** 誰として操作しているか（管理者の見え方の切り替え） */
 interface Acting {
@@ -50,8 +53,10 @@ type Handler<A extends ApiAction> = (ctx: Ctx, me: Member, params: ApiActions[A]
 
 /** LINE内アプリからの呼び出し。userId はIDトークンの検証で得たもの */
 export function handleApi(ctx: Ctx, auth: { userId: string; name?: string; actAs?: unknown }, action: string, params: unknown): unknown {
-  const handler = (handlers as Record<string, Handler<ApiAction>>)[action];
-  if (!handler) throw new UserError(`不明な操作です: ${action}`);
+  const handler = Object.prototype.hasOwnProperty.call(handlers, action)
+    ? (handlers as Record<string, Handler<ApiAction>>)[action]
+    : undefined;
+  if (typeof handler !== 'function') throw new UserError(`不明な操作です: ${action}`);
   // 登録済みならロックを取らない（起動を速くするため）。未登録のときだけロックして登録する
   const real = ctx.store.getMember(auth.userId) ?? ensureMember(ctx, auth.userId, { name: auth.name });
   const { me, acting } = actingAs(ctx, real, auth.actAs);
@@ -114,16 +119,20 @@ export function practiceView(ctx: Ctx, p: Practice, me: Member | null, att?: Att
   settings ??= ctx.store.settings();
   const byId = membersById(members);
   const mine = attendanceOf(att, p.id);
-  const toView = (a: Attendance): AttendeeView => ({
-    participant: a.participant,
-    name: a.kind === 'メンバー' ? (byId.get(a.participant)?.name ?? a.name) : a.name,
-    kind: a.kind,
-    via: a.via,
-    answer: a.answer,
-    addedByName: a.kind === 'ゲスト' && a.addedBy ? (byId.get(a.addedBy)?.name ?? null) : null,
-    canRemove: canRemoveAttendance(me, p, a),
-    updatedAt: a.updatedAt,
-  });
+  const toView = (a: Attendance): AttendeeView => {
+    const canRemove = canRemoveAttendance(me, p, a);
+    return {
+      // 参加リンクゲストの内部ID（guest:<uuid>）は更新キーを兼ねるため、削除権限のない閲覧者にはマスクして返す
+      participant: a.via === '参加リンク' && !canRemove ? maskJoinGuestId(p.id, a.participant) : a.participant,
+      name: a.kind === 'メンバー' ? (byId.get(a.participant)?.name ?? a.name) : a.name,
+      kind: a.kind,
+      via: a.via,
+      answer: a.answer,
+      addedByName: a.kind === 'ゲスト' && a.addedBy ? (byId.get(a.addedBy)?.name ?? null) : null,
+      canRemove,
+      updatedAt: a.updatedAt,
+    };
+  };
   const going = mine.filter((a) => a.answer === '行く').map(toView);
   const maybe = mine.filter((a) => a.answer === '保留').map(toView);
   const notGoing = mine.filter((a) => a.answer === '行かない').map(toView);
@@ -143,7 +152,7 @@ export function practiceView(ctx: Ctx, p: Practice, me: Member | null, att?: Att
     involved: me ? involved(mine, p, me) : false,
     canEdit,
     joinUrl: me && isActive(p) ? appLink(ctx.config.joinPageUrl, { p: p.id, k: joinKey }) : null,
-    icsUrl: appLink(ctx.config.gasUrl, { action: 'ics', id: p.id, k: joinKey }),
+    icsUrl: appLink(ctx.config.gasUrl, { action: 'ics', id: p.id, k: joinKey ? deriveIcsKey(p.id, joinKey) : '' }),
     googleCalendarUrl: googleCalendarUrl(p, detailUrl),
   };
 }
@@ -206,18 +215,29 @@ const cleanName = (s: unknown, max = 30) => {
   return name;
 };
 
-/** アプリに渡す設定。グループの合言葉は渡さない */
-const publicSettings = (s: Settings): Settings => ({ ...s, groups: s.groups.map(({ id, name }) => ({ id, name })) });
+/** アプリに渡す設定。グループの合言葉は渡さない。非管理者には本人が所属する（またはふだんの送り先の）グループだけを返す */
+const publicSettings = (s: Settings, me?: Member): Settings => {
+  const visible =
+    !me || isAdmin(me) || me.userId === TEST_MEMBER_ID
+      ? s.groups
+      : s.groups.filter((g) => me.groups.includes(g.id) || me.defaultGroups.includes(g.id));
+  return { ...s, groups: visible.map(({ id, name }) => ({ id, name })) };
+};
+
+const buildMe = (ctx: Ctx, me: Member, acting: Acting) => {
+  const pub = publicSettings(ctx.store.settings(), me);
+  return { member: me, groups: pub.groups, settings: pub, actAs: acting.actAs, canSwitch: acting.canSwitch };
+};
 
 // ---------------------------------------------------------------- 各操作
 
 const handlers: { [A in ApiAction]: Handler<A> } = {
   me(ctx, me, _params, acting = { actAs: 'self', canSwitch: isAdmin(me), realUserId: me.userId }) {
-    const pub = publicSettings(ctx.store.settings());
-    return { member: me, groups: pub.groups, settings: pub, actAs: acting.actAs, canSwitch: acting.canSwitch };
+    if (acting.actAs === 'self') me = syncMemberGroupsFromLine(ctx, me);
+    return buildMe(ctx, me, acting);
   },
 
-  home(ctx, me, params, acting) {
+  home(ctx, me, params, acting = { actAs: 'self', canSwitch: isAdmin(me), realUserId: me.userId }) {
     // 起動時の問い合わせを1回で済ませるため、グループのカードから開いたときの記録もここでする
     if (params?.group && params.key) {
       // 覚えられなくても一覧は返す（大勢が同時に開いてロックを待ちきれなかったときなど）
@@ -230,7 +250,8 @@ const handlers: { [A in ApiAction]: Handler<A> } = {
       const saved = ctx.store.getMember(me.userId);
       if (saved && me.userId === (acting?.realUserId ?? me.userId)) me = { ...me, groups: saved.groups };
     }
-    return { me: handlers.me(ctx, me, {}, acting), practices: handlers.listPractices(ctx, me, {}, acting) };
+    if (acting.actAs === 'self') me = syncMemberGroupsFromLine(ctx, me);
+    return { me: buildMe(ctx, me, acting), practices: handlers.listPractices(ctx, me, {}, acting) };
   },
 
   listPractices(ctx, me) {
@@ -251,7 +272,19 @@ const handlers: { [A in ApiAction]: Handler<A> } = {
     const g = ctx.store.settings().groups.find((x) => x.id === group);
     // グループの合言葉はそのグループに送ったカードにしか出ないので、合っていればそのグループのカードから開いたとみなす
     // 切り替えていても、カードを開いたのは本人なので本人の所属として覚える
-    if (g?.key && typeof key === 'string' && key === g.key) noteGroupMember(ctx, g.id, acting?.realUserId ?? me.userId);
+    if (!g?.key || typeof key !== 'string' || !safeEqual(key, g.key)) return null;
+    const realUserId = acting?.realUserId ?? me.userId;
+    if (ctx.store.getMember(realUserId)?.groups.includes(g.id)) return null;
+    // グループ（C で始まる）は LINE API で現在も実在籍していることを確かめてから登録する（脱退後の過去URL悪用を防止）
+    if (g.id.startsWith('C')) {
+      try {
+        if (!ctx.line.groupMemberProfile(g.id, realUserId)) return null;
+      } catch (e) {
+        ctx.log('groupMemberProfile verify failed', g.id, realUserId, e);
+        return null;
+      }
+    }
+    noteGroupMember(ctx, g.id, realUserId);
     return null;
   },
 
@@ -265,6 +298,8 @@ const handlers: { [A in ApiAction]: Handler<A> } = {
 
   addGuest(ctx, me, { id, name }) {
     getVisibleOrThrow(ctx, me, id);
+    const guestCount = ctx.store.attendance(id).filter((a) => a.kind === 'ゲスト').length;
+    if (guestCount >= 30) throw new UserError('ゲストの登録上限に達しました');
     const res = recordAnswer(
       ctx,
       id,
@@ -293,23 +328,27 @@ const handlers: { [A in ApiAction]: Handler<A> } = {
     if (!t) throw new UserError('メモを入力してください');
     ctx.withLock(() => {
       const p = getVisibleOrThrow(ctx, me, id);
-      ctx.store.savePractice({ ...p, memo: [p.memo, `${t}（${me.name}）`].filter(Boolean).join('\n') });
+      requireEditable(me, p);
+      const nextMemo = [p.memo, `${t}（${me.name}）`].filter(Boolean).join('\n');
+      if (nextMemo.length > 1000) throw new UserError('メモは1000文字までです');
+      ctx.store.savePractice({ ...p, memo: nextMemo });
     });
     return view(ctx, id, me);
   },
 
   parseReservations(ctx, me, { images, text }) {
-    if (!canRegister(me)) throw new UserError('予約情報を登録できません');
+    if (!canRegister(me)) throw new UserError('グループに所属すると予約情報を登録できます');
     const imgs = Array.isArray(images) ? images : [];
     const t = typeof text === 'string' ? text.trim().slice(0, 5000) : '';
     if (imgs.length === 0 && !t) throw new UserError('スクショを選ぶか、予約内容の文章を貼り付けてください');
     if (imgs.length > MAX_SCREENSHOTS) throw new UserError(`スクショは${MAX_SCREENSHOTS}枚までにしてください`);
     let raws: RawReservation[];
     try {
-      raws = readReservations(ctx, { images: imgs, text: t || undefined });
+      raws = readReservations(ctx, { images: imgs, text: t || undefined }, me.userId);
     } catch (e) {
+      if (e instanceof UserError) throw e;
       ctx.log('read error', e);
-      throw new UserError(`予約内容を読み取れませんでした（${e instanceof Error ? e.message : String(e)}）。手で入力してください。`);
+      throw new UserError('予約内容を読み取れませんでした。時間をおいてもう一度お試しいただくか、手で入力してください。');
     }
     const d = buildDraft(ctx, me, raws);
     return { items: d.items, incomplete: d.incomplete, pastCount: d.pastCount, duplicateCount: d.duplicateCount ?? 0 };
@@ -318,15 +357,18 @@ const handlers: { [A in ApiAction]: Handler<A> } = {
   getDraft(ctx, me, { id }) {
     const d = loadDraft(ctx, id);
     if (!d || d.booker !== me.userId) return null;
-    // 確認カードを出してから状態が変わっているかもしれないので分類し直す
+    // 確認カードを出してから状態が変わっているかもしれないので分類し直す（他グループの予約は混ぜない）
     // まとめる前の予約から分類し直し、アプリで分け直せるよう parts を残す
     const settings = ctx.store.settings();
-    return { ...d, items: classifyFor(ctx.store.practices(), me, d.items.flatMap((i) => i.parts ?? [i.reservation])).map((i) => withDefaultFee(settings, i)) };
+    const visible = visiblePractices(ctx, me);
+    return { ...d, items: classifyFor(visible, me, d.items.flatMap((i) => i.parts ?? [i.reservation])).map((i) => withDefaultFee(settings, i)) };
   },
 
   classify(ctx, me, { reservations }) {
-    if (!canRegister(me)) throw new UserError('予約情報を登録できません');
-    return classifyFor(ctx.store.practices(), me, reservations ?? []);
+    if (!canRegister(me)) throw new UserError('グループに所属すると予約情報を登録できます');
+    const list = reservations ?? [];
+    if (list.length > 30) throw new UserError('一度に登録できる予約情報は30件までです');
+    return classifyFor(visiblePractices(ctx, me), me, list);
   },
 
   createPractices(ctx, me, { items, groups, draftId }) {
@@ -343,7 +385,7 @@ const handlers: { [A in ApiAction]: Handler<A> } = {
       if (patch.start !== undefined) next.start = normalizeTime(patch.start) ?? fail('開始時刻が不正です');
       if (patch.end !== undefined) next.end = normalizeTime(patch.end) ?? fail('終了時刻が不正です');
       if (minutes(next.end) <= minutes(next.start)) fail('終了時刻は開始時刻より後にしてください');
-      if (patch.room !== undefined) next.room = String(patch.room).trim();
+      if (patch.room !== undefined) next.room = String(patch.room).trim().slice(0, 50);
       if (patch.fee !== undefined) next.fee = nonNegative(patch.fee) ?? fail('スタジオ代が不正です');
       if (patch.max !== undefined) next.max = positiveOrNull(patch.max);
       if (patch.min !== undefined) next.min = positiveOrNull(patch.min);
@@ -386,6 +428,7 @@ const handlers: { [A in ApiAction]: Handler<A> } = {
     // 同じグループに二重に流さない
     const targets = [...new Set(groups ?? [])].filter((g) => known.has(g) && !p.groups.includes(g));
     if (targets.length === 0) throw new UserError('募集を送るグループを選んでください');
+    if (targets.some((g) => !canRemindTo(ctx, me, p, g))) throw new UserError('所属しているグループにだけ送れます');
     const sent = sendRecruit(ctx, [p], targets, memberNameOf(ctx, p.booker));
     if (sent.length === 0) throw new UserError('募集を送れませんでした。時間をおいてもう一度お試しください');
     ctx.withLock(() => {
@@ -475,8 +518,14 @@ const handlers: { [A in ApiAction]: Handler<A> } = {
   },
 
   postFeedback(ctx, me, { text }) {
+    if (!canRegister(me)) throw new UserError('グループに所属すると要望を送れます');
     const t = typeof text === 'string' ? text.trim().slice(0, 1000) : '';
     if (!t) throw new UserError('要望を入力してください');
+    // 要望の連投によるシート肥大化を防ぐベストエフォート制限（1分間に5件まで）
+    const rateKey = `fbrate:${me.userId}:${Math.floor(ctx.now().getTime() / 60_000)}`;
+    const count = Number(ctx.kv.get(rateKey) ?? '0');
+    if (count >= 5) throw new UserError('短時間に送信が集中しています。少し時間をおいてお試しください');
+    ctx.kv.put(rateKey, String(count + 1), 60);
     ctx.withLock(() =>
       ctx.store.saveFeedback({ id: ctx.uuid(), userId: me.userId, name: me.name, text: t, status: '未対応', reply: '', createdAt: ctx.now().toISOString() }),
     );
