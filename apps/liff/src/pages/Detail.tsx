@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { computeCancelDeadline, endAfterStart, labelDate, roomInfo, yen, type Answer, type AttendeeView, type PracticePatch, type PracticeView } from '@studio-attendance/shared';
+import { computeCancelDeadline, endAfterStart, roomInfo, yen, type Answer, type AttendeeView, type PracticePatch, type PracticeView } from '@studio-attendance/shared';
 import { api } from '../api';
 import { RoomSelect } from '../components/StudioRoom';
 import { openCalendar, prefersIcs, shareLink } from '../liff';
-import { Avatar, DeleteConfirmDialog, FRESH_MS, Icon, Pass, Spinner, Syncing, TopBar, go, shareData, useApp, useRunner } from '../ui';
-import { MyAnswerBadge } from './List';
+import { Avatar, DeleteConfirmDialog, FRESH_MS, Icon, Pass, RsvpButtons, Spinner, Syncing, TopBar, go, shareData, useApp, useRunner } from '../ui';
+import { applyOptimisticAnswer } from './List';
+import { canSendRecruit, resolveRecruitGroups, sendConfirmMessage, sendResultToast, unsentGroupNames } from './recruitLogic';
 
 /**
  * 一覧にある内容ですぐ表示し、最新の内容は裏で取り直す（取り直している間もボタンは押せる）。
@@ -44,7 +45,7 @@ export function usePractice(id: string) {
     }
     return r;
   };
-  return { v, inList, loading, run, busy, update };
+  return { v, inList, loading, run, busy, update, setV };
 }
 
 /** 練習のパス。日時・場所・金額・人数 */
@@ -55,11 +56,23 @@ export function PracticePass({ v }: { v: PracticeView }) {
   return (
     <Pass
       date={p.date}
+      time={`${p.start}–${p.end}`}
       status={p.status}
       fields={[
-        { label: '時間', value: `${p.start}–${p.end}`, wide: true },
         { label: 'スタジオ', value: p.studio, wide: !p.room },
         ...(p.room ? [{ label: '部屋', value: p.room, note: roomInfo(me.settings.studios, p.studio, p.room) }] : []),
+        {
+          label: 'スタジオ代',
+          value: (
+            <>
+              {yen(p.fee)}
+              {v.perPerson != null && <small class="of">（1人 {yen(v.perPerson)}）</small>}
+            </>
+          ),
+          note: p.feeOverride ? '調整済み' : null,
+        },
+        { label: '参加人数', value: <>{v.goingCount}{p.max ? <small class="of"> / {p.max}</small> : null}</>, note: p.min ? `最低人数 ${p.min}人` : null },
+        { label: '予約者', value: v.bookerName, wide: !deadline },
         ...(deadline
           ? [
               {
@@ -69,25 +82,25 @@ export function PracticePass({ v }: { v: PracticeView }) {
                     {deadline.isPast ? 'キャンセル期限超過' : deadline.formatted}
                   </span>
                 ),
-                wide: true,
               },
             ]
           : []),
-        { label: '1人あたり', value: v.perPerson != null ? yen(v.perPerson) : '—', note: p.feeOverride ? '調整済み' : null },
-        { label: 'スタジオ代', value: yen(p.fee) },
-        { label: '参加人数', value: <>{v.goingCount}{p.max ? <small class="of"> / {p.max}</small> : null}</>, note: p.min ? `最低人数 ${p.min}人` : null },
-        { label: '予約者', value: v.bookerName },
         ...(p.memo ? [{ label: 'メモ', value: p.memo, wide: true }] : []),
       ]}
     />
   );
 }
 
-/** 「予定」から開く練習の画面。見るのと回答・カレンダーだけ（編集・削除・募集は「募集」から） */
+/**
+ * 統合された予約情報詳細画面（`/p/:id` および旧 `/recruit/:id`）。
+ * どの画面から開いても、その場で ○△✕ の回答変更・カレンダー追加・参加者確認が可能。
+ * 予約者・管理者（canEdit）には同一画面内にゲスト追加・参加リンク・募集送信・編集・削除を表示する。
+ */
 export function DetailPage({ id, focus }: { id: string; focus: 'calendar' | null }) {
-  const { v, inList, loading, busy, update } = usePractice(id);
-  const { toast } = useApp();
+  const { v, loading, busy, update, run, setV } = usePractice(id);
+  const { me, toast, updatePractice, touchPractice, untouchPractice, deletePractice } = useApp();
   const calRef = useRef<HTMLDivElement>(null);
+  const [answering, setAnswering] = useState(false);
   const going = v ? v.myAnswer === '行く' && v.practice.status !== '中止' : false;
 
   useEffect(() => {
@@ -95,15 +108,42 @@ export function DetailPage({ id, focus }: { id: string; focus: 'calendar' | null
   }, [v != null, focus, going]);
 
   if (!v) return <><TopBar back />{loading ? <Spinner /> : <div class="empty">予約情報が見つかりません</div>}</>;
-  const p = v.practice;
+
+  const handleAnswer = async (next: Answer | null) => {
+    if (answering) return;
+    setAnswering(true);
+    touchPractice(id);
+    const optimistic = applyOptimisticAnswer(v, next);
+    setV(optimistic);
+    updatePractice(optimistic);
+    try {
+      const updated =
+        next == null
+          ? await api('removeAttendance', { id, participant: me.member.userId })
+          : await api('rsvp', { id, answer: next });
+      setV(updated);
+      updatePractice(updated);
+      toast(next == null ? '回答を取り消しました' : '回答を記録しました');
+    } catch (e) {
+      untouchPractice?.(id);
+      setV(v);
+      updatePractice(v, { revert: true });
+      toast(e instanceof Error ? e.message : '保存に失敗しました', true);
+    } finally {
+      setAnswering(false);
+    }
+  };
+
   // 行くと答えたら、カレンダーに追加をすぐ下に出す
   const calendar = <CalendarButtons v={v} highlight={going} />;
+  const removeAttendee = (a: AttendeeView) => update(() => api('removeAttendance', { id, participant: a.participant }), '削除しました');
+  const isBooker = v.practice.booker === me.member.userId;
 
   return (
     <>
       <TopBar back>
         {loading && <Syncing />}
-        {v.joinUrl && (
+        {isBooker && v.joinUrl && (
           <button
             class="icon-btn"
             aria-label="参加リンクを共有"
@@ -120,38 +160,65 @@ export function DetailPage({ id, focus }: { id: string; focus: 'calendar' | null
         <div class="detail-primary">
           <PracticePass v={v} />
 
-          <AnswerRow v={v} />
-
-          {going && (
-            <div ref={calRef}>
-              <div class="sec-head">カレンダーに追加</div>
-              {calendar}
+          <section class="detail-rsvp">
+            <div class="detail-rsvp-row">
+              <span class="detail-rsvp-label">あなたの回答</span>
+              <div class="detail-rsvp-controls">
+                <RsvpButtons
+                  value={v.myAnswer}
+                  status={v.practice.status}
+                  busy={answering}
+                  onAnswer={(a) => handleAnswer(a)}
+                  onClear={() => handleAnswer(null)}
+                  onBlocked={(reason) => reason === 'full' && toast('満員のため「行く」は選べません', true)}
+                />
+              </div>
             </div>
-          )}
+          </section>
         </div>
 
         <div class="detail-side">
-          <Attendees v={v} onRemove={(a) => update(() => api('removeAttendance', { id, participant: a.participant }), '削除しました')} />
+          <Attendees v={v} onRemove={removeAttendee} />
+
+          {isBooker && (
+            <>
+              <section class="guest-add">
+                <GuestForm onAdd={(name) => update(() => api('addGuest', { id, name }), `${name}さんを追加しました`)} busy={busy} />
+              </section>
+
+              {v.joinUrl && <JoinLink v={v} />}
+
+              {(v.practice.status === '募集中' || v.practice.status === '満員') && (
+                <RecruitForm
+                  v={v}
+                  busy={busy}
+                  onRemind={async (groups) => {
+                    const sent = await run(() => api('remindPractices', { ids: [id], groups }));
+                    if (sent) await update(() => api('getPractice', { id }));
+                    return sent;
+                  }}
+                />
+              )}
+
+              <EditForm
+                v={v}
+                busy={busy}
+                onSave={(patch) => update(() => api('updatePractice', { id, patch }), '保存しました')}
+                onDelete={async (notifyGroups) => {
+                  if (history.length > 1) history.back();
+                  else go('/recruit');
+                  await deletePractice(v, { notifyGroups });
+                }}
+              />
+            </>
+          )}
         </div>
 
         <div class="detail-extra">
-          {!going && (
-            <>
-              <div class="sec-head" ref={calRef}>
-                カレンダーに追加
-              </div>
-              {calendar}
-            </>
-          )}
-
-          {/* 古いお知らせのリンクなどから開いた予約者が、直す・消す場所に迷わないように */}
-          {v.canEdit && (
-            <p class="note section">
-              編集・削除は{' '}
-              <a href={`#/recruit/${encodeURIComponent(p.id)}`}>「募集」のこの予約情報</a>
-              から
-            </p>
-          )}
+          <div class="sec-head" ref={calRef}>
+            カレンダーに追加
+          </div>
+          {calendar}
         </div>
       </div>
     </>
@@ -159,7 +226,7 @@ export function DetailPage({ id, focus }: { id: string; focus: 'calendar' | null
 }
 
 /** カレンダーに追加。iPhone・Mac なら iPhone のカレンダーを、それ以外なら Google を大きく出す */
-function CalendarButtons({ v, highlight }: { v: PracticeView; highlight: boolean }) {
+export function CalendarButtons({ v, highlight }: { v: PracticeView; highlight: boolean }) {
   const ics = { label: 'iPhone', open: () => openCalendar(v.icsUrl, 'ics') };
   const google = { label: 'Google', open: () => openCalendar(v.googleCalendarUrl, 'google') };
   const [first, second] = prefersIcs() ? [ics, google] : [google, ics];
@@ -172,22 +239,6 @@ function CalendarButtons({ v, highlight }: { v: PracticeView; highlight: boolean
       <button class="btn" onClick={second.open}>
         {second.label}
       </button>
-    </div>
-  );
-}
-
-/** あなたの回答行。現在の回答バッジと回答／変更ボタンを表示 */
-export function AnswerRow({ v }: { v: PracticeView }) {
-  const p = v.practice;
-  return (
-    <div class="answer-row">
-      <span class="grow">あなたの回答</span>
-      <MyAnswerBadge answer={v.myAnswer} />
-      {p.status !== '中止' && (
-        <button class="btn small primary" onClick={() => go(`/answer?r=${encodeURIComponent(p.id)}`)}>
-          {v.myAnswer == null ? '回答する' : '回答を変更'}
-        </button>
-      )}
     </div>
   );
 }
@@ -237,7 +288,146 @@ export function Attendees({ v, onRemove }: { v: PracticeView; onRemove: (a: Atte
   );
 }
 
-/** 練習の編集（予約者と管理者）。「募集」の練習の画面に出す */
+/** ゲストの追加。めったに使わないので、ふだんは小さなボタンだけ。押すと名前の入力欄と×が出る */
+function GuestForm({ onAdd, busy }: { onAdd: (name: string) => Promise<unknown>; busy: boolean }) {
+  const [open, setOpen] = useState(false);
+  const [name, setName] = useState('');
+  const close = () => {
+    setName('');
+    setOpen(false);
+  };
+  if (!open) {
+    return (
+      <button type="button" class="btn plain small" onClick={() => setOpen(true)}>
+        <Icon name="plus" size={16} />
+        ゲストを追加
+      </button>
+    );
+  }
+  return (
+    <form
+      class="inline-form"
+      onSubmit={async (e) => {
+        e.preventDefault();
+        if (name.trim() && (await onAdd(name.trim()))) {
+          setName('');
+          setOpen(false);
+        }
+      }}
+    >
+      <input
+        type="text"
+        placeholder="ゲストの名前"
+        aria-label="ゲストの名前"
+        value={name}
+        autoFocus
+        onInput={(e) => setName(e.currentTarget.value)}
+        onBlur={() => !name.trim() && close()}
+        onKeyDown={(e) => e.key === 'Escape' && close()}
+        maxLength={30}
+      />
+      <button type="button" class="icon-btn" aria-label="ゲストの追加をやめる" onClick={close}>
+        <Icon name="x" />
+      </button>
+      <button class="round-btn" aria-label="ゲストを追加" disabled={busy || !name.trim()}>
+        <Icon name="plus" />
+      </button>
+    </form>
+  );
+}
+
+/** グループへの募集送信 */
+function RecruitForm({ v, onRemind, busy }: { v: PracticeView; onRemind: (groups: string[]) => Promise<string[] | undefined>; busy: boolean }) {
+  const { me, toast } = useApp();
+  const { unrecruited, sent } = resolveRecruitGroups(me.groups, me.member.groups, v.practice.groups);
+  const groups = [...sent, ...unrecruited];
+  const sentIds = new Set(sent.map((g) => g.id));
+  const [picked, setPicked] = useState<string[]>(() => sent.map((g) => g.id));
+  const [confirming, setConfirming] = useState(false);
+  const chosen = groups.filter((g) => picked.includes(g.id));
+  const canSend = canSendRecruit(v, chosen.length);
+
+  const send = async () => {
+    setConfirming(false);
+    const sentNames = await onRemind(chosen.map((g) => g.id));
+    if (!sentNames) return;
+    const res = sendResultToast(unsentGroupNames(chosen, sentNames));
+    toast(res.msg, res.error);
+  };
+
+  return (
+    <section>
+      <div class="sec-head">グループに共有</div>
+      {groups.length === 0 ? (
+        <p class="note">Botをグループに招待すると共有できます</p>
+      ) : (
+        <>
+          <div class="chips">
+            {groups.map((g) => (
+              <button
+                key={g.id}
+                class="chip"
+                disabled={!v.canEdit}
+                aria-pressed={picked.includes(g.id)}
+                onClick={() => setPicked(picked.includes(g.id) ? picked.filter((x) => x !== g.id) : [...picked, g.id])}
+              >
+                {sentIds.has(g.id) ? g.name : `${g.name}（未募集）`}
+              </button>
+            ))}
+          </div>
+          {!v.canEdit && <p class="note">共有できるのは予約者と管理者です</p>}
+          <button class="btn primary block section-gap-sm" disabled={busy || !canSend} onClick={() => setConfirming(true)}>
+            <Icon name="send" size={18} />
+            {chosen.length > 0 ? `${chosen.length}グループに共有` : 'グループに共有'}
+          </button>
+        </>
+      )}
+
+      {confirming && (
+        <div class="overlay" role="dialog" aria-modal="true" aria-label="グループに共有の確認">
+          <div class="dialog">
+            <h3>グループに共有</h3>
+            <p>{sendConfirmMessage({ name: chosen.map((g) => g.name).join('・') }, me.actAs === 'test')}</p>
+            <div class="btn-row">
+              <button class="btn" onClick={() => setConfirming(false)}>
+                キャンセル
+              </button>
+              <button class="btn primary" onClick={send}>
+                共有する
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </section>
+  );
+}
+
+function JoinLink({ v }: { v: PracticeView }) {
+  const { toast } = useApp();
+  const url = v.joinUrl!;
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(url);
+      toast('参加リンクをコピーしました');
+    } catch {
+      prompt('参加リンク', url);
+    }
+  };
+  return (
+    <section>
+      <div class="sec-head">参加リンク</div>
+      <div class="copy-row">
+        <code>{url.replace(/^https?:\/\//, '')}</code>
+        <button class="icon-btn" aria-label="参加リンクをコピー" onClick={copy}>
+          <Icon name="copy" size={18} />
+        </button>
+      </div>
+    </section>
+  );
+}
+
+/** 練習の編集（予約者と管理者） */
 export function EditForm({
   v,
   onSave,

@@ -7,10 +7,8 @@ import { createPracticeSyncTracker, mergePracticesWithKeep } from './pages/answe
 import { AnswerPage } from './pages/Answer';
 import { DetailPage } from './pages/Detail';
 import { FeedbackPage } from './pages/Feedback';
-import { HomePage } from './pages/Home';
 import { syncPracticeNotices, updatePracticeSnapshot } from './pages/homeLogic';
 import { ListPage } from './pages/List';
-import { RecruitDetailPage } from './pages/RecruitDetail';
 import { RecruitListPage } from './pages/RecruitList';
 import { RegisterPage } from './pages/Register';
 import { AdminPage, SettingsPage } from './pages/Settings';
@@ -24,19 +22,22 @@ initTheme();
 function Router() {
   const { path, query } = useRoute();
   const { loadHome } = useApp();
+  const answerIds = query.getAll('r');
   const page =
-    path[0] === 'home' ? <HomePage />
+    path[0] === 'home' ? <ListPage initialTab={query.get('tab')} />
     : path[0] === 'p' && path[1] ? <DetailPage id={path[1]} focus={query.get('cal') === '1' ? 'calendar' : null} />
-    : path[0] === 'answer' ? <AnswerPage ids={query.getAll('r')} />
-    : path[0] === 'recruit' && path[1] ? <RecruitDetailPage id={path[1]} />
+    : path[0] === 'answer' ? (answerIds.length > 0 ? <AnswerPage ids={answerIds} /> : <ListPage initialTab="unanswered" />)
+    : path[0] === 'recruit' && path[1] ? <DetailPage id={path[1]} focus={null} />
     : path[0] === 'recruit' ? <RecruitListPage />
     : path[0] === 'register' ? <RegisterPage draftId={query.get('draft')} recruit={query.get('recruit') === '1'} />
     : path[0] === 'settings' ? <SettingsPage />
     : path[0] === 'admin' ? <AdminPage />
     : path[0] === 'feedback' ? <FeedbackPage />
     : <ListPage initialTab={query.get('tab')} />;
-  // 引っ張って更新は一覧の画面だけ（入力中の画面や回答の下書きがある画面では使わない）
-  const refreshable = path.length === 0 || (path.length === 1 && (path[0] === 'home' || path[0] === 'recruit'));
+  // 引っ張って更新は一覧の画面だけ（入力中の画面やフォーカス回答画面では使わない）
+  const refreshable =
+    path.length === 0 ||
+    (path.length === 1 && (path[0] === 'home' || path[0] === 'recruit' || (path[0] === 'answer' && answerIds.length === 0)));
   return (
     <>
       {refreshable && <PullToRefresh onRefresh={loadHome} />}

@@ -691,19 +691,19 @@ describe('ホーム画面ロジック（homeLogic）', () => {
       }).not.toThrow();
     });
 
-    it('resolveActiveNavKey が各画面パスに対して正しい下部ナビのタブキーを返す（/feedback や /admin はアカウント扱い）', () => {
-      expect(resolveActiveNavKey(['home'])).toBe('home');
+    it('resolveActiveNavKey が各画面パスに対して正しい3タブのナビキーを返す（/home・/answer・/p は予定、/feedback・/admin はアカウント扱い）', () => {
+      expect(resolveActiveNavKey(['home'])).toBe('');
       expect(resolveActiveNavKey([])).toBe('');
       expect(resolveActiveNavKey(['p', 'p1'])).toBe('');
       expect(resolveActiveNavKey(['recruit'])).toBe('recruit');
       expect(resolveActiveNavKey(['register'])).toBe('recruit');
-      expect(resolveActiveNavKey(['answer'])).toBe('answer');
+      expect(resolveActiveNavKey(['answer'])).toBe('');
       expect(resolveActiveNavKey(['settings'])).toBe('settings');
       expect(resolveActiveNavKey(['admin'])).toBe('settings');
       expect(resolveActiveNavKey(['feedback'])).toBe('settings');
     });
 
-    it('resolveInitialHash は LINE 外（isInClient: false）でも ?p= や ?r= がある場合は /home に上書きせず既存の配布リンク先を開く', () => {
+    it('resolveInitialHash は LINE 外（isInClient: false）でも既存の配布リンク先を開き、通常起動時は統合された予定画面（undefined）を開く', () => {
       // 予約詳細の共有リンク（?p=p123）
       expect(
         resolveInitialHash(new URLSearchParams('p=p123'), { currentHash: '', isInClient: false }),
@@ -714,15 +714,15 @@ describe('ホーム画面ロジック（homeLogic）', () => {
         resolveInitialHash(new URLSearchParams('r=p1'), { currentHash: '', isInClient: false }),
       ).toBe('/answer?r=p1');
 
-      // 募集管理リンク（?manage=p123）
+      // 募集管理リンク（?manage=p123 → 統合詳細 /p/p123）
       expect(
         resolveInitialHash(new URLSearchParams('manage=p123'), { currentHash: '', isInClient: false }),
-      ).toBe('/recruit/p123');
+      ).toBe('/p/p123');
 
-      // パラメータなしの外部ブラウザ通常起動時のみ /home が返る
+      // パラメータなしの外部ブラウザ通常起動時も統合された予定画面（undefined）
       expect(
         resolveInitialHash(new URLSearchParams(''), { currentHash: '', isInClient: false }),
-      ).toBe('/home');
+      ).toBeUndefined();
     });
   });
 });

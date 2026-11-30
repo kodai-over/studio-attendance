@@ -124,30 +124,25 @@ describe('LIFF 初期化 & 画面遷移ロジック', () => {
       expect(hash).toBe('/register');
     });
 
-    it('リッチメニューや外部導線の ?view=answer で /answer（RSVP画面）に振り分けられる', () => {
+    it('リッチメニューや外部導線の ?view=answer で /?tab=unanswered（予定の未回答タブ）に振り分けられる', () => {
       const hash = resolveInitialHash(new URLSearchParams('view=answer'));
-      expect(hash).toBe('/answer');
+      expect(hash).toBe('/?tab=unanswered');
     });
 
-    it('パラメータがない通常起動時は undefined（トップ＝予定タブ）になる', () => {
-      const hash = resolveInitialHash(new URLSearchParams(''));
-      expect(hash).toBeUndefined();
-    });
-
-    it('LINE内（isInClient: true）でパラメータなし起動時は undefined（予定タブ）になり、外部ブラウザ・ホーム画面（isInClient: false）でハッシュ未指定（空）なら /home になる', () => {
+    it('パラメータがない通常起動時は LINE内・外部ブラウザを問わず undefined（トップ＝統合された予定タブ）になる', () => {
+      expect(resolveInitialHash(new URLSearchParams(''))).toBeUndefined();
       expect(resolveInitialHash(new URLSearchParams(''), { currentHash: '', isInClient: true })).toBeUndefined();
-      expect(resolveInitialHash(new URLSearchParams(''), { currentHash: '', isInClient: false })).toBe('/home');
-      // 既存のハッシュ（#/ や #/answer 等）が指定されている場合はブラウザでも上書きせずそのまま活かす
+      expect(resolveInitialHash(new URLSearchParams(''), { currentHash: '', isInClient: false })).toBeUndefined();
       expect(resolveInitialHash(new URLSearchParams(''), { currentHash: '#/', isInClient: false })).toBeUndefined();
       expect(resolveInitialHash(new URLSearchParams(''), { currentHash: '#/answer', isInClient: false })).toBeUndefined();
     });
 
     it('過去の ?view= パラメータも互換性を保って振り分けられる', () => {
-      expect(resolveInitialHash(new URLSearchParams('view=home'))).toBe('/home');
+      expect(resolveInitialHash(new URLSearchParams('view=home'))).toBe('/');
       expect(resolveInitialHash(new URLSearchParams('view=schedule'))).toBe('/');
       expect(resolveInitialHash(new URLSearchParams('view=recruit'))).toBe('/recruit');
       expect(resolveInitialHash(new URLSearchParams('view=mine'))).toBe('/?tab=mine');
-      expect(resolveInitialHash(new URLSearchParams('view=answer'))).toBe('/answer');
+      expect(resolveInitialHash(new URLSearchParams('view=answer'))).toBe('/?tab=unanswered');
       expect(resolveInitialHash(new URLSearchParams('view=feedback'))).toBe('/feedback');
     });
 
@@ -157,14 +152,14 @@ describe('LIFF 初期化 & 画面遷移ロジック', () => {
       expect(resolveInitialHash(new URLSearchParams('view=__proto__'))).toBeUndefined();
     });
 
-    it('予約詳細や募集カードのリンクが優先して振り分けられる', () => {
+    it('予約詳細や募集カードのリンクが優先して振り分けられる（?manage= は統合詳細 /p/:id へ）', () => {
       expect(resolveInitialHash(new URLSearchParams('p=p123'))).toBe('/p/p123');
       expect(resolveInitialHash(new URLSearchParams('p=p123&cal=1'))).toBe('/p/p123?cal=1');
-      expect(resolveInitialHash(new URLSearchParams('manage=p123'))).toBe('/recruit/p123');
+      expect(resolveInitialHash(new URLSearchParams('manage=p123'))).toBe('/p/p123');
       expect(resolveInitialHash(new URLSearchParams('r=p1&r=p2'))).toBe('/answer?r=p1&r=p2');
     });
 
-    it('外部ブラウザ・ホーム画面（isInClient: false）であっても、パラメータ付きURL（?p=, ?r=, ?manage=）があるときは /home に上書きされず指定先が返る', () => {
+    it('外部ブラウザ・ホーム画面（isInClient: false）であっても、パラメータ付きURL（?p=, ?r=, ?manage=）は指定先が返る', () => {
       expect(
         resolveInitialHash(new URLSearchParams('p=p123'), { currentHash: '', isInClient: false }),
       ).toBe('/p/p123');
@@ -173,7 +168,7 @@ describe('LIFF 初期化 & 画面遷移ロジック', () => {
       ).toBe('/answer?r=r1&r=r2');
       expect(
         resolveInitialHash(new URLSearchParams('manage=p123'), { currentHash: '', isInClient: false }),
-      ).toBe('/recruit/p123');
+      ).toBe('/p/p123');
     });
 
     it('draft パラメータおよび recruit=1 の組み合わせを正しく振り分ける', () => {
@@ -184,8 +179,8 @@ describe('LIFF 初期化 & 画面遷移ロジック', () => {
     it('パラメータが重複した場合の優先順位（回答 > 募集管理 > 予約詳細 > 下書き > メニュー）を守る', () => {
       // p と view が同時 -> p が優先
       expect(resolveInitialHash(new URLSearchParams('p=p123&view=register'))).toBe('/p/p123');
-      // manage と p が同時 -> manage が優先
-      expect(resolveInitialHash(new URLSearchParams('manage=m1&p=p123'))).toBe('/recruit/m1');
+      // manage と p が同時 -> manage が優先（統合詳細 /p/m1）
+      expect(resolveInitialHash(new URLSearchParams('manage=m1&p=p123'))).toBe('/p/m1');
       // r と manage が同時 -> r が優先
       expect(resolveInitialHash(new URLSearchParams('r=r1&manage=m1'))).toBe('/answer?r=r1');
       // draft と view が同時 -> draft が優先

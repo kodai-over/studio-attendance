@@ -5,6 +5,8 @@ import { getProfile, logoutApp, type UserProfile } from '../liff';
 import { Avatar, Icon, Spinner, Tabs, TopBar, go, useApp, useRunner } from '../ui';
 import { clearGlobalDrafts } from './answerLogic';
 import { syncPracticeNotices } from './homeLogic';
+import { NoticeBell } from './List';
+import { filterAvailableGroups } from './recruitLogic';
 
 const ACT_AS_LABEL: Record<ActAs, string> = { self: '自分（管理者）', member: '自分（一般）', test: '確認用アカウント「admin」' };
 
@@ -44,6 +46,15 @@ export function SettingsPage() {
   const [name, setName] = useState(me.member.name);
   const [run, busy] = useRunner();
   const [editing, setEditing] = useState(false);
+  const [feedbackText, setFeedbackText] = useState('');
+
+  const postFeedback = async (e: Event) => {
+    e.preventDefault();
+    if (!feedbackText.trim()) return;
+    if (await run(() => api('postFeedback', { text: feedbackText }), '要望を送りました')) {
+      setFeedbackText('');
+    }
+  };
 
   useEffect(() => {
     getProfile().then((p) => p && setProfile(p));
@@ -63,10 +74,35 @@ export function SettingsPage() {
   };
 
   const isBoss = isAdmin(me.member);
+  const myGroups = filterAvailableGroups(me.groups, me.member.groups);
+  const summaryTime = me.member.summaryTime ?? '12:00';
+  const summaryEnabled = summaryTime !== 'off';
+  const [lastSummaryTime, setLastSummaryTime] = useState(summaryEnabled ? summaryTime : '12:00');
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const summaryPresets = ['09:00', '12:00', '18:00', '21:00'];
+  const summaryHours = Array.from({ length: 24 }, (_, h) => `${String(h).padStart(2, '0')}:00`);
+
+  const toggleDefaultGroup = async (gid: string) => {
+    const cur = me.member.defaultGroups;
+    const next = cur.includes(gid) ? cur.filter((x) => x !== gid) : [...cur, gid];
+    const m = await run(() => api('setDefaultGroups', { groups: next }), '普段の送り先を保存しました');
+    if (m) setMe({ ...me, member: m });
+  };
+
+  const changeSummaryTime = async (time: string) => {
+    if (time !== 'off') setLastSummaryTime(time);
+    const m = await run(() => api('setSummaryTime', { time }), time === 'off' ? '通知をオフにしました' : `通知時刻を ${time} に設定しました`);
+    if (m) {
+      setMe({ ...me, member: m });
+      setPickerOpen(false);
+    }
+  };
 
   return (
     <>
-      <TopBar title="アカウント" showTheme />
+      <TopBar title="アカウント">
+        <NoticeBell />
+      </TopBar>
 
       <section class="profile">
         {profile?.pictureUrl ? (
@@ -119,6 +155,108 @@ export function SettingsPage() {
 
       {isBoss && me.canSwitch && <ActAsSwitch />}
 
+      {myGroups.length > 0 && (
+        <section class="section">
+          <div class="sec-head">普段の送り先</div>
+          <div class="chips">
+            {myGroups.map((g) => (
+              <button
+                key={g.id}
+                type="button"
+                class="chip"
+                aria-pressed={me.member.defaultGroups.includes(g.id)}
+                disabled={busy}
+                onClick={() => toggleDefaultGroup(g.id)}
+              >
+                {g.name}
+              </button>
+            ))}
+          </div>
+        </section>
+      )}
+
+      <section class="section">
+        <div class="sec-head">回答変更通知設定</div>
+        <ul class="menu">
+          <li>
+            <div class="menu-row switch-row">
+              <Icon name="bell" size={20} />
+              <span class="grow">LINE通知</span>
+              <button
+                type="button"
+                role="switch"
+                class="switch"
+                aria-checked={summaryEnabled}
+                aria-label="回答変更のLINE通知"
+                disabled={busy}
+                onClick={() => changeSummaryTime(summaryEnabled ? 'off' : lastSummaryTime)}
+              >
+                <span class="switch-thumb" />
+              </button>
+            </div>
+          </li>
+          {summaryEnabled && (
+            <li>
+              <div class="menu-item notify-time-item">
+                <div class="notify-time-head">
+                  <span class="notify-time-label">通知時刻</span>
+                  <button
+                    type="button"
+                    class="time-pill"
+                    disabled={busy}
+                    aria-expanded={pickerOpen}
+                    onClick={() => setPickerOpen(!pickerOpen)}
+                  >
+                    <Icon name="clock" size={15} />
+                    <span>{summaryTime}</span>
+                  </button>
+                </div>
+                <div class="chips">
+                  {summaryPresets.map((t) => (
+                    <button
+                      key={t}
+                      type="button"
+                      class="chip"
+                      aria-pressed={summaryTime === t}
+                      disabled={busy}
+                      onClick={() => summaryTime !== t && changeSummaryTime(t)}
+                    >
+                      {t}
+                    </button>
+                  ))}
+                  <button
+                    type="button"
+                    class="chip"
+                    aria-pressed={pickerOpen || !summaryPresets.includes(summaryTime)}
+                    disabled={busy}
+                    onClick={() => setPickerOpen(!pickerOpen)}
+                  >
+                    他の時刻
+                  </button>
+                </div>
+                {pickerOpen && (
+                  <div class="hour-grid" role="group" aria-label="通知時刻を選ぶ">
+                    {summaryHours.map((t) => (
+                      <button
+                        key={t}
+                        type="button"
+                        class="hour-cell"
+                        aria-pressed={summaryTime === t}
+                        disabled={busy}
+                        onClick={() => changeSummaryTime(t)}
+                      >
+                        {t}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </li>
+          )}
+        </ul>
+        <p class="note">回答の更新がある場合、設定した時刻にLINE通知が届きます</p>
+      </section>
+
       <div class="sec-head">{isBoss ? '管理と要望' : '要望'}</div>
       <ul class="menu">
         {isBoss && (
@@ -131,11 +269,28 @@ export function SettingsPage() {
           </li>
         )}
         <li>
-          <button class="menu-row" onClick={() => go('/feedback')}>
-            <Icon name="chat" size={22} />
-            <span class="grow">要望を送る</span>
-            <Icon name="chevron" size={18} />
-          </button>
+          <details>
+            <summary class="menu-row">
+              <Icon name="chat" size={22} />
+              <span class="grow">要望を送る</span>
+              <Icon name="chevron" size={18} />
+            </summary>
+            <form class="menu-item" onSubmit={postFeedback}>
+              <p class="note section-gap-bottom">{me.member.name} として、管理者だけに届きます</p>
+              <textarea
+                rows={4}
+                maxLength={1000}
+                value={feedbackText}
+                aria-label="要望"
+                placeholder="こうなったら便利、ここが使いにくい、など"
+                onInput={(e) => setFeedbackText(e.currentTarget.value)}
+              />
+              <button class="btn primary block section-gap" disabled={busy || !feedbackText.trim()}>
+                <Icon name="send" size={18} />
+                送る
+              </button>
+            </form>
+          </details>
         </li>
       </ul>
 
@@ -278,7 +433,7 @@ export function AdminPage() {
                         ))}
                       </div>
 
-                      <div class="field-label">ふだんの送り先</div>
+                      <div class="field-label">普段の送り先</div>
                       <div class="chips">
                         {me.groups.map((g) => (
                           <label key={g.id} class="chip">
@@ -366,7 +521,7 @@ export function AdminPage() {
           </button>
 
           <div class="sec-head">キャンセル期限前のお知らせ</div>
-          <p class="note">スタジオごとの無料キャンセル期限です。最低人数に届かないとき、この日時に予約者へお知らせが届きます</p>
+          <p class="note">スタジオごとの無料キャンセル期限です。最低人数に届かないとき、期限の24時間前に予約者へお知らせが届きます</p>
           <section class="card">
             {rules.map((r, i) => (
               <div class="grid3" key={i}>

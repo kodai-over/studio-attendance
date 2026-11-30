@@ -1,4 +1,4 @@
-import type { Group, PracticeView } from '@studio-attendance/shared';
+import { answerLink, labelDate, type Group, type PracticeView } from '@studio-attendance/shared';
 
 export type RecruitScope = 'mine' | 'all';
 export const RECRUIT_SCOPE_KEY = 'pb:recruitScope';
@@ -62,10 +62,33 @@ export function canRemindGroup(v: PracticeView): { canShow: boolean; canSubmit: 
   };
 }
 
-/** 一覧でまとめて「募集を送る」に選べるか。自分で送れる、募集済で、まだ始まる前の募集中の予約情報だけ */
+/** 一覧でまとめて「募集を送る・リンク作成」に選べるか。自分で送れる、まだ始まる前の募集中の予約情報（未募集も含む） */
 export function canPickForRemind(v: PracticeView, today: string): boolean {
   const p = v.practice;
-  return v.canEdit && p.groups.length > 0 && p.status === '募集中' && p.date >= today;
+  return v.canEdit && p.status === '募集中' && p.date >= today;
+}
+
+/** 選んだ予約情報のまとめ回答リンクと共有用文面を生成する */
+export function buildSummaryAnswerShareData(
+  picked: PracticeView[],
+  baseUrl: string,
+): { title: string; text: string; url: string } {
+  const sorted = [...picked].sort((a, b) =>
+    (a.practice.date + a.practice.start).localeCompare(b.practice.date + b.practice.start),
+  );
+  const url = answerLink(
+    baseUrl,
+    sorted.map((v) => v.practice),
+  );
+  const lines = sorted.map(
+    (v) =>
+      `・${labelDate(v.practice.date)} ${v.practice.start}–${v.practice.end} ${v.practice.studio}${v.practice.room ? ` ${v.practice.room}` : ''}`,
+  );
+  return {
+    title: 'スタジオ練出欠管理',
+    text: `以下の練習の回答をお願いします！\n${lines.join('\n')}`,
+    url,
+  };
 }
 
 /** 個別予約詳細画面で「募集を送る」を押せるか。送れる人（予約者・管理者）で、満員でなく、グループを1つ以上選んでいる */

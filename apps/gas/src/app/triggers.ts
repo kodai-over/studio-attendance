@@ -1,4 +1,20 @@
-import { cancelWarningAt, dayBeforeCard, findCancelRule, goingList, isActive, jstDateTime, perPersonFee, toJstDate, warningCard, TEST_MEMBER_ID, type LineMessage, type Practice } from '@studio-attendance/shared';
+import {
+  cancelWarningAt,
+  dailySummaryMessage,
+  dayBeforeCard,
+  findCancelRule,
+  goingList,
+  isActive,
+  jstDateTime,
+  perPersonFee,
+  sortPractices,
+  toJstDate,
+  warningCard,
+  TEST_MEMBER_ID,
+  type DailySummaryEntry,
+  type LineMessage,
+  type Practice,
+} from '@studio-attendance/shared';
 import type { Ctx } from './ports';
 import { groupLink, remindGroups } from './practices';
 
@@ -67,11 +83,80 @@ export function hourlyJob(ctx: Ctx): void {
 
   for (const p of dayBefore) sendDayBefore(ctx, p);
 
+  // 1日1回の回答変更サマリー（デフォルト毎日12:00、ユーザーごとにアカウント画面で時刻変更可）
+  try {
+    sendDailyAnswerSummaries(ctx, now, today);
+  } catch (e) {
+    ctx.log('daily summary failed', e);
+  }
+
   // 名前の同期が失敗しても、終了処理と警告は済ませておく
   try {
     syncGroupNames(ctx);
   } catch (e) {
     ctx.log('group name sync failed', e);
+  }
+}
+
+/** 1日1回の回答変更サマリーのデフォルト通知時刻 */
+export const DEFAULT_SUMMARY_TIME = '12:00';
+
+/**
+ * 予約者ごとに設定された通知時刻（デフォルト毎日12:00）を過ぎた最初の毎時実行で、
+ * 前回チェック以降に他メンバーの回答更新があった予約情報を1通にまとめて個別送信する。
+ */
+export function sendDailyAnswerSummaries(ctx: Ctx, now: Date, today: string): void {
+  const nowIso = now.toISOString();
+  const fallbackSince = new Date(now.getTime() - DAY_BEFORE_MS).toISOString();
+  const pushes: { to: string; message: LineMessage }[] = [];
+
+  ctx.withLock(() => {
+    const practices = sortPractices(ctx.store.practices().filter((p) => isActive(p) && p.date >= today));
+    const att = ctx.store.attendance();
+    const members = ctx.store.members();
+    const memberNames = new Map(members.map((m) => [m.userId, m.name]));
+
+    for (const m of members) {
+      if (m.userId === TEST_MEMBER_ID) continue;
+      const targetTime = m.summaryTime || DEFAULT_SUMMARY_TIME;
+      if (targetTime === 'off') continue;
+      const scheduledAt = jstDateTime(today, targetTime);
+      if (now < scheduledAt) continue;
+      if (m.summarySentAt && m.summarySentAt >= scheduledAt.toISOString()) continue;
+
+      const since = m.summarySentAt || fallbackSince;
+      const myPractices = practices.filter((p) => p.booker === m.userId);
+      const entries: DailySummaryEntry[] = [];
+      for (const p of myPractices) {
+        const pAtt = att.filter((a) => a.practiceId === p.id);
+        const changes = pAtt
+          .filter((a) => a.participant !== m.userId && a.updatedAt > since)
+          .map((a) => ({
+            name: a.kind === 'メンバー' ? (memberNames.get(a.participant) ?? a.name) : a.name,
+            answer: a.answer,
+            ...(a.prevAnswer ? { prevAnswer: a.prevAnswer } : {}),
+          }));
+        if (changes.length > 0) {
+          entries.push({
+            practice: p,
+            goingCount: goingList(pAtt, p.id).length,
+            changes,
+          });
+        }
+      }
+      ctx.store.saveMember({ ...m, summarySentAt: nowIso });
+      if (entries.length > 0) {
+        pushes.push({ to: m.userId, message: dailySummaryMessage(entries, ctx.config.appUrl) });
+      }
+    }
+  });
+
+  for (const item of pushes) {
+    try {
+      ctx.line.push(item.to, [item.message]);
+    } catch (e) {
+      ctx.log('daily summary push failed', item.to, e);
+    }
   }
 }
 

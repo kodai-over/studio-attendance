@@ -113,12 +113,12 @@ store.p = [
   }),
   // 9. 11月末（11/30 月・週跨ぎ 11/30〜12/6）
   {
-    id: makePracticeId({ studio: 'studio worcle 横浜', date: '2026-11-30', start: '19:00', room: '101' }),
+    id: makePracticeId({ studio: 'studio worcle 横浜', date: '2026-11-30', start: '15:00', room: '203' }),
     date: '2026-11-30',
-    start: '19:00',
-    end: '21:00',
+    start: '15:00',
+    end: '17:00',
     studio: 'studio worcle 横浜',
-    room: '101',
+    room: '203',
     fee: 4400,
     booker: 'Ume',
     max: null,

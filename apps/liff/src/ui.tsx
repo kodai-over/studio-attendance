@@ -172,6 +172,7 @@ const ICONS = {
   moon: 'M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z',
   device: 'M6 4h12a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM12 17h.01',
   filter: 'M3 4.5h18l-7 8.2v6.8l-4 2v-8.8z',
+  bell: 'M18 8a6 6 0 1 0-12 0c0 7-3 9-3 9h18s-3-2-3-9M13.73 21a2 2 0 0 1-3.46 0',
 } as const;
 export type IconName = keyof typeof ICONS;
 
@@ -205,7 +206,7 @@ export function ThemeToggle() {
 
   return (
     <button class="icon-btn theme-toggle-btn" aria-label={`外観テーマ切り替え（現在: ${isDark ? 'ダーク' : 'ライト'}）`} onClick={toggle} title="外観切り替え">
-      <Icon name={isDark ? 'sun' : 'moon'} size={19} />
+      <Icon name={isDark ? 'sun' : 'moon'} size={20} />
     </button>
   );
 }
@@ -233,7 +234,7 @@ export function TopBar({
   back,
   onBack,
   children,
-  showTheme,
+  showTheme = true,
 }: {
   title?: string;
   back?: boolean;
@@ -343,7 +344,7 @@ export function Tabs<K extends string>({ items, value, onChange }: { items: { ke
 /** 画面下のナビゲーションから現在地のタブキーを解決する */
 export function resolveActiveNavKey(path: string[]): string {
   const first = path[0] ?? '';
-  if (first === 'p') return '';
+  if (first === 'p' || first === 'home' || first === 'answer') return '';
   if (first === 'register') return 'recruit';
   if (first === 'admin' || first === 'feedback') return 'settings';
   return first;
@@ -492,10 +493,8 @@ export function NavBar() {
   }, [practices, me, readTick]);
 
   const items: { to: string; key: string; icon: IconName; label: string; badge?: number }[] = [
-    { to: '/home', key: 'home', icon: 'home', label: 'ホーム', badge: homeBadgeCount },
-    { to: '/', key: '', icon: 'ticket', label: '予定' },
-    ...(canRegister(me.member) ? ([{ to: '/recruit', key: 'recruit', icon: 'send', label: '募集' }] as const) : []),
-    { to: '/answer', key: 'answer', icon: 'check', label: '回答', badge: todoCount },
+    { to: '/', key: '', icon: 'ticket', label: '予定', badge: todoCount + homeBadgeCount },
+    ...(canRegister(me.member) ? ([{ to: '/recruit', key: 'recruit', icon: 'send', label: '予約管理' }] as const) : []),
     { to: '/settings', key: 'settings', icon: 'user', label: 'アカウント' },
   ];
   const active = resolveActiveNavKey(path);
@@ -614,10 +613,12 @@ export const Avatar = ({ name, guest }: { name: string; guest?: boolean }) => (
 /** 予約情報のパス（詳細・参加リンクの画面の先頭）。大きな日付と、ラベルと値の並び */
 export function Pass({
   date,
+  time,
   status,
   fields,
 }: {
   date: string;
+  time?: string;
   status: string;
   fields: { label: string; value: ComponentChildren; note?: string | null; wide?: boolean }[];
 }) {
@@ -627,7 +628,8 @@ export function Pass({
     <section class="pass" data-status={status}>
       <div class="pass-head">
         <h2 class="pass-date">
-          {m}月{d}日<span class={`w ${dayClass}`}>（{weekday(date)}）</span>
+          {m}月{d}日<span class={`w ${dayClass}`}>({weekday(date)})</span>
+          {time && <span class="pass-time">{time}</span>}
         </h2>
         <StatusBadge v={{ practice: { status } }} />
       </div>
@@ -657,10 +659,11 @@ export function BusyOverlay({ message, note }: { message: string; note?: string 
   );
 }
 
-/** 一覧のチケットの金額。スタジオ代だけを出す（1人あたりは詳細の画面で） */
+/** 一覧のチケットの金額。スタジオ代と1人あたり（カッコ書き）を出す */
 export const Fee = ({ v }: { v: PracticeView }) => (
   <span class="fee">
     {yen(v.practice.fee)}
+    {v.perPerson != null && <small class="fee-per">（1人 {yen(v.perPerson)}）</small>}
   </span>
 );
 

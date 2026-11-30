@@ -68,9 +68,9 @@ function JoinPage() {
       <h1 class="large-title join-title">回答</h1>
       <Pass
         date={v.date}
+        time={`${v.start}–${v.end}`}
         status={v.status}
         fields={[
-          { label: '時間', value: `${v.start}–${v.end}`, wide: true },
           { label: 'スタジオ', value: v.studio, wide: !v.room },
           ...(v.room ? [{ label: '部屋', value: v.room, note: v.roomInfo }] : []),
           { label: '参加人数', value: v.goingCount },
