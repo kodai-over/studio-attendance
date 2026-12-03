@@ -115,17 +115,20 @@ const LINE_SYNC_TTL = 5 * 60;
 const lineSyncKey = (userId: string) => `linesync:${userId}`;
 
 /**
- * 所属が空の非管理者メンバー（一般・予約者）について、Bot が参加している LINE グループ（C 始まり）での実在籍を LINE API で確認して補完する。
- * 既存のメンバーが未記録のまま締め出されるのを防ぎつつ、未在籍の外部ユーザーからの連続問い合わせは 5 分キャッシュで抑える。
+ * Bot が参加している LINE グループ（C 始まり）のうち、まだ所属に無いグループでの実在籍を LINE API で確認して補完する。
+ * Bot を招待した本人は join イベントに載らないため、ほかのグループに所属済みでも、あとから招待したグループを拾えるようにする。
+ * 確かめたグループの並びを 5 分覚え、同じ並びのあいだは問い合わせない（グループが増えればすぐ確かめ直す）。
  * LINE API の一時的な例外時はキャッシュを置かず、次回すぐ再試行できるようにする。
  */
 export function syncMemberGroupsFromLine(ctx: Ctx, m: Member): Member {
-  if (isAdmin(m) || m.userId === TEST_MEMBER_ID || m.groups.length > 0) return m;
-  if (ctx.kv.get(lineSyncKey(m.userId))) return m;
+  if (m.userId === TEST_MEMBER_ID) return m;
+  const unknown = ctx.store.settings().groups.filter((g) => g.id.startsWith('C') && !m.groups.includes(g.id));
+  if (unknown.length === 0) return m;
+  const checked = unknown.map((g) => g.id).join(',');
+  if (ctx.kv.get(lineSyncKey(m.userId)) === checked) return m;
   const matched: string[] = [];
   let hadError = false;
-  for (const g of ctx.store.settings().groups) {
-    if (!g.id.startsWith('C')) continue;
+  for (const g of unknown) {
     try {
       if (ctx.line.groupMemberProfile(g.id, m.userId)) matched.push(g.id);
     } catch (e) {
@@ -133,7 +136,8 @@ export function syncMemberGroupsFromLine(ctx: Ctx, m: Member): Member {
       ctx.log('syncMemberGroupsFromLine failed', g.id, m.userId, e);
     }
   }
-  if (!hadError) ctx.kv.put(lineSyncKey(m.userId), '1', LINE_SYNC_TTL);
+  // 見つかったグループは所属に入るので、残りの並びを覚える
+  if (!hadError) ctx.kv.put(lineSyncKey(m.userId), unknown.filter((g) => !matched.includes(g.id)).map((g) => g.id).join(','), LINE_SYNC_TTL);
   if (matched.length === 0) return m;
   for (const gid of matched) noteGroupMember(ctx, gid, m.userId);
   return ctx.store.getMember(m.userId) ?? { ...m, groups: matched };

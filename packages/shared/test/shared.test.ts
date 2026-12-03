@@ -377,6 +377,14 @@ describe('Flex Message', () => {
     expect(json).not.toContain('割り勘');
   });
 
+  it('募集カード: トークを選んで共有するカードは、練習ごとの参加キーをリンクに付ける', () => {
+    const items = [0, 1].map((i) => ({ practice: practice({ id: `p${i}`, joinKey: `key${i}` }), bookerName: 'a' }));
+    const [card] = recruitMessages(items, appUrl, undefined, { withKeys: true });
+    expect(JSON.stringify(card)).toContain(`"uri":"${appUrl}?r=p0&r=p1&a=key0&a=key1"`);
+    // グループに送るカードには付けない
+    expect(JSON.stringify(recruitMessages(items, appUrl, { id: 'C1', key: 'k1' })[0])).not.toContain('a=key');
+  });
+
   it('募集カード: 練習が多いときやリンクが長すぎるときは分ける', () => {
     const many = Array.from({ length: 13 }, (_, i) => ({ practice: practice({ id: `p${i}`, date: addDays('2026-10-21', i) }), bookerName: 'a' }));
     expect(recruitMessages(many, appUrl).map((m) => JSON.stringify(m).match(/r=p/g)!.length)).toEqual([12, 1]);
