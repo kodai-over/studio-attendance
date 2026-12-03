@@ -18,7 +18,7 @@ import {
 } from './calendarLogic';
 import { MyAnswerBadge, NoticeBell, TicketSub } from './List';
 import { DeleteConfirmDialog, Fee, Icon, Spinner, StatusBadge, Stub, Tabs, TopBar, go, place, useApp, useRunner } from '../ui';
-import { buildSummaryAnswerShareData, canPickForRemind, defaultRemindTargets, filterAvailableGroups, filterRecruitPractices, readRecruitScope, saveRecruitScope, sendResultToast, unsentGroupNames, type RecruitScope } from './recruitLogic';
+import { buildSummaryAnswerShareData, canPickForRemind, defaultRemindTargets, filterAvailableGroups, filterRecruitPractices, joinKeyOf, readRecruitScope, saveRecruitScope, sendResultToast, unsentGroupNames, type RecruitScope } from './recruitLogic';
 
 /**
  * 「募集」。自分が登録した練習（管理者はすべての練習）を並べ、押すと募集・編集の画面へ。
@@ -125,8 +125,11 @@ export function RecruitListPage() {
     if (pickedViews.length === 0) return;
     const base = appBaseUrl();
     const msgs = recruitMessages(
-      pickedViews.map((v) => ({ practice: { ...v.practice, joinKey: '' }, bookerName: v.bookerName })),
+      pickedViews.map((v) => ({ practice: { ...v.practice, joinKey: joinKeyOf(v) }, bookerName: v.bookerName })),
       base,
+      undefined,
+      // 送り先はグループに所属していない人かもしれないので、参加キーを付けて見られるようにする
+      { withKeys: true },
     );
     const res = await run(() => shareFlexMessages(msgs));
     if (res === 'sent') {

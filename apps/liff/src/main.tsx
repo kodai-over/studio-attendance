@@ -85,7 +85,7 @@ function App() {
   const removed = useRef(new Set<string>());
   const clean = (list: PracticeView[]) => list.filter((v) => !removed.current.has(v.practice.id));
   // グループのカードから開いたときのグループと合言葉（読み込み直すときも、そのグループのメンバーとして覚えてもらう）
-  const entry = useRef<{ group?: string; key?: string }>({});
+  const entry = useRef<{ group?: string; key?: string; access?: string[] }>({});
 
   /** 起動時と同じまとめ取得。保存中や、この取得開始以降に更新された練習は、取得の結果で戻さない */
   const loadHome = async () => {
@@ -117,6 +117,9 @@ function App() {
       const group = params.get('g');
       const key = params.get('k');
       if (group && key) entry.current = { group, key };
+      // トークを選んで共有したカードから開いたときは、参加キーで予約情報を見られるようにしてもらう
+      const access = params.getAll('a').filter(Boolean);
+      if (access.length > 0) entry.current = { ...entry.current, access };
 
       const hash = resolveInitialHash(params, {
         currentHash: location.hash,
@@ -125,7 +128,7 @@ function App() {
       if (hash) {
         history.replaceState(null, '', `${location.pathname}#${hash}`);
         window.dispatchEvent(new HashChangeEvent('hashchange'));
-      } else if (group || key) {
+      } else if (group || key || access.length > 0) {
         history.replaceState(null, '', `${location.pathname}${location.hash}`);
       }
       // グループのカードから開いたときは、そのグループのメンバーとして覚えてから一覧を返してもらう（問い合わせは1回だけ）

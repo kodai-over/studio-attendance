@@ -184,6 +184,11 @@ describe('まとめて募集を送る', () => {
     const p2 = mk({ id: 'p1', date: '2026-11-10', start: '18:00', end: '20:00', studio: 'BUZZ', room: 'Ast' });
     const data = buildSummaryAnswerShareData([p1, p2], 'https://liff.line.me/test');
     expect(data.url).toBe('https://liff.line.me/test?r=p1&r=p2');
+    // 参加リンクのキーがあれば、トークで開いた人も見られるようリンクに付ける
+    const withKey = (v: PracticeView, k: string) => ({ ...v, joinUrl: `https://example.com/join.html?p=${v.practice.id}&k=${k}` });
+    expect(buildSummaryAnswerShareData([withKey(p1, 'k2'), withKey(p2, 'k1')], 'https://liff.line.me/test').url).toBe(
+      'https://liff.line.me/test?r=p1&r=p2&a=k1&a=k2',
+    );
     expect(data.text).toContain('11/10');
     expect(data.text).toContain('11/12');
     expect(data.text.indexOf('11/10')).toBeLessThan(data.text.indexOf('11/12'));

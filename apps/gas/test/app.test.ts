@@ -1794,7 +1794,39 @@ describe('グループ所属と外部ユーザーのアクセス制限', () => {
     expect(res.recruited).toEqual([G1]);
   });
 
-  it('syncMemberGroupsFromLine は LINE API 一時障害時にキャッシュを残さず、復旧後の再試行で補完できる', () => {
+  it('ほかのグループに所属済みでも、あとから Bot を招待したグループの実在籍を確かめて共有先に出す', () => {
+    const t = setup();
+    t.store.m.push({ userId: 'Umany', name: '複数所属', role: '予約者', defaultGroups: [], groups: [G1] });
+    t.line.groupMembers[G1] = ['Umany'];
+    // 1回目の起動（このときはまだ G2 に Bot がいない）
+    const first = handleApi(t.ctx, { userId: 'Umany' }, 'me', {}) as any;
+    expect(first.groups.map((g: any) => g.id)).toEqual([G1]);
+
+    // 本人が G2 に Bot を招待した（join イベントには招待した人が載らない）
+    t.store.s.groups.push({ id: G2, name: 'チームB' });
+    t.line.groupMembers[G2] = ['Umany'];
+    const me = handleApi(t.ctx, { userId: 'Umany' }, 'me', {}) as any;
+    expect(me.member.groups).toEqual([G1, G2]);
+    expect(me.groups.map((g: any) => g.id)).toEqual([G1, G2]);
+  });
+
+  it('所属していないグループの確認は、グループが増えるまで繰り返さない', () => {
+    const t = setup();
+    t.store.s.groups.push({ id: G2, name: 'チームB' });
+    t.store.m.push({ userId: 'Uone', name: '1つだけ', role: '一般', defaultGroups: [], groups: [G1] });
+    t.line.groupMembers[G2] = [];
+    const orig = t.line.groupMemberProfile.bind(t.line);
+    let calls = 0;
+    t.line.groupMemberProfile = (g: string, u: string) => {
+      calls++;
+      return orig(g, u);
+    };
+    handleApi(t.ctx, { userId: 'Uone' }, 'me', {});
+    handleApi(t.ctx, { userId: 'Uone' }, 'me', {});
+    expect(calls).toBe(1);
+  });
+
+  it('syncMemberGroupsFromLine は LINE API 一時障害時に確かめた印を残さず、1分たってからの再試行で補完できる', () => {
     const t = setup();
     t.store.m.push({ userId: 'Uretry', name: '再試行', role: '一般', defaultGroups: [], groups: [] });
     t.line.groupMembers[G1] = ['Uretry'];
@@ -1813,6 +1845,9 @@ describe('グループ所属と外部ユーザーのアクセス制限', () => {
     } finally {
       t.line.groupMemberProfile = orig;
     }
+    // 失敗直後は問い合わせを繰り返さない
+    expect((handleApi(t.ctx, { userId: 'Uretry' }, 'me', {}) as any).member.groups).toEqual([]);
+    t.clock.now = new Date(t.clock.now.getTime() + 61 * 1000);
     const second = handleApi(t.ctx, { userId: 'Uretry' }, 'me', {}) as any;
     expect(second.member.groups).toEqual([G1]);
   });
@@ -1963,6 +1998,51 @@ describe('グループ所属と外部ユーザーのアクセス制限', () => {
     expect(() =>
       handleWebhook(t.ctx, { events: [{ type: 'memberLeft', source: { type: 'room', roomId: 'Runknown' }, left: { members: [{ type: 'user', userId: 'Ux' }] } }] }),
     ).not.toThrow();
+  });
+});
+
+describe('トークを選んで共有したカードから開く', () => {
+  const item = { date: '2026-10-25', start: '19:00', end: '21:00', studio: 'worcle横浜', room: 'A', fee: 6000, max: null, min: null, memo: '' };
+
+  it('参加キー付きのリンクで開いた人は、グループに所属していなくてもその予約情報を見て回答できる', () => {
+    const t = setup();
+    const { created } = handleApi(t.ctx, { userId: BOOKER }, 'createPractices', { items: [item], groups: [] }) as any;
+    const pid = created[0];
+    const joinKey = t.store.getPractice(pid)!.joinKey;
+
+    // キーが無い・違うときは見えない
+    expect((handleApi(t.ctx, { userId: 'Ufriend', name: '友だち' }, 'home', {}) as any).practices).toEqual([]);
+    expect((handleApi(t.ctx, { userId: 'Ufriend' }, 'home', { access: ['wrong'] }) as any).practices).toEqual([]);
+    expect(() => handleApi(t.ctx, { userId: 'Ufriend' }, 'rsvp', { id: pid, answer: '行く' })).toThrow('見つかりません');
+
+    const home = handleApi(t.ctx, { userId: 'Ufriend' }, 'home', { access: [joinKey] }) as any;
+    expect(home.practices.map((v: any) => v.practice.id)).toEqual([pid]);
+    const v = handleApi(t.ctx, { userId: 'Ufriend' }, 'rsvp', { id: pid, answer: '行く' }) as any;
+    expect(v.myAnswer).toBe('行く');
+    // ほかの人には広がらない
+    expect((handleApi(t.ctx, { userId: 'Uother', name: '別' }, 'home', {}) as any).practices).toEqual([]);
+  });
+
+  it('参加キーで見られるようにした予約情報は、キーを付けない次の起動でも見える', () => {
+    const t = setup();
+    const { created } = handleApi(t.ctx, { userId: BOOKER }, 'createPractices', { items: [item], groups: [] }) as any;
+    const joinKey = t.store.getPractice(created[0])!.joinKey;
+    handleApi(t.ctx, { userId: 'Ufriend', name: '友だち' }, 'home', { access: [joinKey] });
+    expect((handleApi(t.ctx, { userId: 'Ufriend' }, 'home', {}) as any).practices.map((v: any) => v.practice.id)).toEqual(created);
+  });
+
+  it('参加キーは並べすぎても受け付けるのは先頭の20個まで、文字列以外は無視する', () => {
+    const t = setup();
+    const items = Array.from({ length: 21 }, (_, i) => ({ ...item, date: `2026-11-${String(i + 1).padStart(2, '0')}` }));
+    const { created } = handleApi(t.ctx, { userId: BOOKER }, 'createPractices', { items, groups: [] }) as any;
+    expect(created).toHaveLength(21);
+    const keys = created.map((id: string) => t.store.getPractice(id)!.joinKey);
+    expect(() => handleApi(t.ctx, { userId: 'Ufriend', name: '友だち' }, 'home', { access: 'x' as any })).not.toThrow();
+    const home = handleApi(t.ctx, { userId: 'Ufriend' }, 'home', { access: [1, null, ...keys] as any }) as any;
+    // 文字列以外を除いた先頭20個だけが見える（21番目は見えない）
+    const seen = home.practices.map((v: any) => v.practice.id);
+    expect(seen).toHaveLength(20);
+    expect(seen).not.toContain(created[20]);
   });
 });
 

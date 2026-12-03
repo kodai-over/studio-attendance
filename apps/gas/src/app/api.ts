@@ -188,7 +188,56 @@ function getPracticeOrThrow(ctx: Ctx, id: string): Practice {
 const involved = (att: Attendance[], p: Practice, me: Member) =>
   attendanceOf(att, p.id).some((a) => a.participant === me.userId || a.addedBy === me.userId);
 
-const visibleTo = (ctx: Ctx, me: Member, p: Practice, att?: Attendance[]) => canSeePractice(me, p, involved(att ?? ctx.store.attendance(p.id), p, me));
+const visibleTo = (ctx: Ctx, me: Member, p: Practice, att?: Attendance[]) =>
+  canSeePractice(me, p, involved(att ?? ctx.store.attendance(p.id), p, me) || linkAccess(ctx, me.userId).has(p.id));
+
+// ---------------------------------------------------------------- トークを選んで共有したカードから開いた人
+
+/** 参加キーで見られるようにしておく時間（開いてから回答するまで。回答すれば出欠に関わるので、そのあとも見える） */
+const LINK_ACCESS_TTL = 6 * 60 * 60;
+/** 1回に受け付ける参加キーの数と、覚えておく予約情報の数 */
+const MAX_LINK_ACCESS = 20;
+const linkAccessKey = (userId: string) => `linkaccess:${userId}`;
+/** 1回の問い合わせの中で何度も読まないよう覚えておく */
+const linkAccessMemo = new WeakMap<Ctx, Map<string, Set<string>>>();
+
+/** 参加キーで見られるようにした予約情報のID */
+function linkAccess(ctx: Ctx, userId: string): Set<string> {
+  let byUser = linkAccessMemo.get(ctx);
+  if (!byUser) linkAccessMemo.set(ctx, (byUser = new Map()));
+  let ids = byUser.get(userId);
+  if (!ids) {
+    ids = new Set<string>();
+    try {
+      const saved = JSON.parse(ctx.kv.get(linkAccessKey(userId)) ?? '[]');
+      if (Array.isArray(saved)) for (const id of saved) if (typeof id === 'string') ids.add(id);
+    } catch {
+      /* 壊れていたら無いものとして扱う */
+    }
+    byUser.set(userId, ids);
+  }
+  return ids;
+}
+
+/**
+ * トークを選んで共有したカードのリンクに付いた参加キーを確かめ、合う予約情報をしばらく見られるようにする。
+ * 参加キーは参加リンクと同じもので、持っている人は今でも参加リンクから回答できるため、見せる範囲は広がらない
+ */
+function grantLinkAccess(ctx: Ctx, userId: string, keys: unknown): void {
+  if (!Array.isArray(keys)) return;
+  const wanted = keys.filter((k): k is string => typeof k === 'string' && k.length > 0).slice(0, MAX_LINK_ACCESS);
+  if (wanted.length === 0) return;
+  const matched = ctx.store
+    .practices()
+    .filter((p) => isActive(p) && p.joinKey && wanted.some((k) => safeEqual(k, p.joinKey)))
+    .map((p) => p.id);
+  if (matched.length === 0) return;
+  const ids = linkAccess(ctx, userId);
+  const next = [...new Set([...matched, ...[...ids].filter((id) => !matched.includes(id))])].slice(0, MAX_LINK_ACCESS);
+  ids.clear();
+  for (const id of next) ids.add(id);
+  ctx.kv.put(linkAccessKey(userId), JSON.stringify(next), LINK_ACCESS_TTL);
+}
 
 /** 見えない練習は、無いものとして扱う */
 function getVisibleOrThrow(ctx: Ctx, me: Member, id: string): Practice {
@@ -251,6 +300,8 @@ const handlers: { [A in ApiAction]: Handler<A> } = {
       if (saved && me.userId === (acting?.realUserId ?? me.userId)) me = { ...me, groups: saved.groups };
     }
     if (acting.actAs === 'self') me = syncMemberGroupsFromLine(ctx, me);
+    // トークを選んで共有したカードから開いたときは、リンクの参加キーで見られるようにしてから一覧を返す
+    if (params?.access) grantLinkAccess(ctx, me.userId, params.access);
     return { me: buildMe(ctx, me, acting), practices: handlers.listPractices(ctx, me, {}, acting) };
   },
 

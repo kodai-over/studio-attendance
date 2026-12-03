@@ -68,6 +68,16 @@ export function canPickForRemind(v: PracticeView, today: string): boolean {
   return v.canEdit && p.status === '募集中' && p.date >= today;
 }
 
+/** 予約情報の参加キー（参加リンクの k）。参加リンクが無い（終了・中止など）ときは空 */
+export function joinKeyOf(v: Pick<PracticeView, 'joinUrl'>): string {
+  if (!v.joinUrl) return '';
+  try {
+    return new URL(v.joinUrl).searchParams.get('k') ?? '';
+  } catch {
+    return '';
+  }
+}
+
 /** 選んだ予約情報のまとめ回答リンクと共有用文面を生成する */
 export function buildSummaryAnswerShareData(
   picked: PracticeView[],
@@ -76,9 +86,12 @@ export function buildSummaryAnswerShareData(
   const sorted = [...picked].sort((a, b) =>
     (a.practice.date + a.practice.start).localeCompare(b.practice.date + b.practice.start),
   );
+  // トークで開いた人はグループに所属していないことがあるので、参加キーを付けて見られるようにする
   const url = answerLink(
     baseUrl,
-    sorted.map((v) => v.practice),
+    sorted.map((v) => ({ id: v.practice.id, joinKey: joinKeyOf(v) })),
+    undefined,
+    { withKeys: true },
   );
   const lines = sorted.map(
     (v) =>

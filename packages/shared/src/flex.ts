@@ -196,12 +196,23 @@ const MAX_CARD_BYTES = 25_000;
 /** カードに載せるメモの長さ（全文はアプリで見る） */
 const MAX_MEMO = 40;
 
+/** リンクの作り方。withKeys: 練習ごとの参加キー（?a=）を付け、グループの外で開いた人も見られるようにする（トークを選んで共有するとき） */
+export interface LinkOptions {
+  withKeys?: boolean;
+}
+
 /**
  * 募集の練習だけを並べた回答画面を開くリンク（?r=練習ID を練習の数だけ付ける）。
  * group があれば、開いた人をそのグループのメンバーとして覚えられるようグループIDと合言葉も付ける
  */
-export function answerLink(appUrl: string, practices: Pick<Practice, 'id'>[], group?: LinkGroup): string {
+export function answerLink(
+  appUrl: string,
+  practices: (Pick<Practice, 'id'> & { joinKey?: string })[],
+  group?: LinkGroup,
+  opts: LinkOptions = {},
+): string {
   const q = practices.map((p) => `r=${encodeURIComponent(p.id)}`);
+  if (opts.withKeys) for (const p of practices) if (p.joinKey) q.push(`a=${encodeURIComponent(p.joinKey)}`);
   if (group?.key) q.push(`g=${encodeURIComponent(group.id)}`, `k=${encodeURIComponent(group.key)}`);
   return `${appUrl}${appUrl.includes('?') ? '&' : '?'}${q.join('&')}`;
 }
@@ -225,8 +236,8 @@ function recruitItem({ practice: p, bookerName }: RecruitInput, first: boolean):
 }
 
 /** 「回答」のリンク（回答画面を開く）。1件でもリンクに入りきらない（スタジオ名が極端に長いなど）ときは、アプリのトップを開く */
-function cardLink(items: RecruitInput[], appUrl: string, group?: LinkGroup): string {
-  const links = [answerLink(appUrl, items.map((c) => c.practice), group), group?.key ? appLink(appUrl, { g: group.id, k: group.key }) : appUrl];
+function cardLink(items: RecruitInput[], appUrl: string, group?: LinkGroup, opts: LinkOptions = {}): string {
+  const links = [answerLink(appUrl, items.map((c) => c.practice), group, opts), group?.key ? appLink(appUrl, { g: group.id, k: group.key }) : appUrl];
   return links.find((l) => l.length <= MAX_URI) ?? appUrl;
 }
 
@@ -244,7 +255,7 @@ function bytes(m: LineMessage): number {
  * 参加者募集のカード。その回に募集した練習を1枚に並べ、ボタンは「回答」だけ（開く画面は「回答」）。
  * 押すとアプリでその練習だけの回答画面が開く（グループのトークには何も流れない）
  */
-function recruitCard(items: RecruitInput[], appUrl: string, group?: LinkGroup): LineMessage {
+function recruitCard(items: RecruitInput[], appUrl: string, group?: LinkGroup, opts: LinkOptions = {}): LineMessage {
   return {
     type: 'flex',
     altText: `参加者募集: ${items.map((c) => labelDate(c.practice.date)).join('・')}`,
@@ -263,7 +274,7 @@ function recruitCard(items: RecruitInput[], appUrl: string, group?: LinkGroup): 
             type: 'button',
             style: 'primary',
             color: GREEN,
-            action: { type: 'uri', label: '回答', uri: cardLink(items, appUrl, group) },
+            action: { type: 'uri', label: '回答', uri: cardLink(items, appUrl, group, opts) },
           },
         ],
       },
@@ -272,22 +283,22 @@ function recruitCard(items: RecruitInput[], appUrl: string, group?: LinkGroup): 
 }
 
 /** 1回の募集につき1枚。練習が多くてリンクやカードに入りきらないときだけ、複数枚に分ける。group は送り先のグループ */
-export function recruitMessages(items: RecruitInput[], appUrl: string, group?: LinkGroup): LineMessage[] {
+export function recruitMessages(items: RecruitInput[], appUrl: string, group?: LinkGroup, opts: LinkOptions = {}): LineMessage[] {
   const chunks: RecruitInput[][] = [];
   let cur: RecruitInput[] = [];
   for (const item of items) {
     const next = [...cur, item];
     const fits =
       next.length <= MAX_PER_CARD &&
-      answerLink(appUrl, next.map((c) => c.practice), group).length <= MAX_URI &&
-      bytes(recruitCard(next, appUrl, group)) <= MAX_CARD_BYTES;
+      answerLink(appUrl, next.map((c) => c.practice), group, opts).length <= MAX_URI &&
+      bytes(recruitCard(next, appUrl, group, opts)) <= MAX_CARD_BYTES;
     if (cur.length && !fits) {
       chunks.push(cur);
       cur = [item];
     } else cur = next;
   }
   if (cur.length) chunks.push(cur);
-  return chunks.map((c) => recruitCard(c, appUrl, group));
+  return chunks.map((c) => recruitCard(c, appUrl, group, opts));
 }
 
 // ---------------------------------------------------------------- 練習一覧（「練習」への応答）
