@@ -1826,7 +1826,7 @@ describe('グループ所属と外部ユーザーのアクセス制限', () => {
     expect(calls).toBe(1);
   });
 
-  it('syncMemberGroupsFromLine は LINE API 一時障害時にキャッシュを残さず、復旧後の再試行で補完できる', () => {
+  it('syncMemberGroupsFromLine は LINE API 一時障害時に確かめた印を残さず、1分たってからの再試行で補完できる', () => {
     const t = setup();
     t.store.m.push({ userId: 'Uretry', name: '再試行', role: '一般', defaultGroups: [], groups: [] });
     t.line.groupMembers[G1] = ['Uretry'];
@@ -1845,6 +1845,9 @@ describe('グループ所属と外部ユーザーのアクセス制限', () => {
     } finally {
       t.line.groupMemberProfile = orig;
     }
+    // 失敗直後は問い合わせを繰り返さない
+    expect((handleApi(t.ctx, { userId: 'Uretry' }, 'me', {}) as any).member.groups).toEqual([]);
+    t.clock.now = new Date(t.clock.now.getTime() + 61 * 1000);
     const second = handleApi(t.ctx, { userId: 'Uretry' }, 'me', {}) as any;
     expect(second.member.groups).toEqual([G1]);
   });
@@ -2020,10 +2023,26 @@ describe('トークを選んで共有したカードから開く', () => {
     expect((handleApi(t.ctx, { userId: 'Uother', name: '別' }, 'home', {}) as any).practices).toEqual([]);
   });
 
+  it('参加キーで見られるようにした予約情報は、キーを付けない次の起動でも見える', () => {
+    const t = setup();
+    const { created } = handleApi(t.ctx, { userId: BOOKER }, 'createPractices', { items: [item], groups: [] }) as any;
+    const joinKey = t.store.getPractice(created[0])!.joinKey;
+    handleApi(t.ctx, { userId: 'Ufriend', name: '友だち' }, 'home', { access: [joinKey] });
+    expect((handleApi(t.ctx, { userId: 'Ufriend' }, 'home', {}) as any).practices.map((v: any) => v.practice.id)).toEqual(created);
+  });
+
   it('参加キーは並べすぎても受け付けるのは先頭の20個まで、文字列以外は無視する', () => {
     const t = setup();
+    const items = Array.from({ length: 21 }, (_, i) => ({ ...item, date: `2026-11-${String(i + 1).padStart(2, '0')}` }));
+    const { created } = handleApi(t.ctx, { userId: BOOKER }, 'createPractices', { items, groups: [] }) as any;
+    expect(created).toHaveLength(21);
+    const keys = created.map((id: string) => t.store.getPractice(id)!.joinKey);
     expect(() => handleApi(t.ctx, { userId: 'Ufriend', name: '友だち' }, 'home', { access: 'x' as any })).not.toThrow();
-    expect(() => handleApi(t.ctx, { userId: 'Ufriend' }, 'home', { access: [1, null, ...Array(30).fill('k')] as any })).not.toThrow();
+    const home = handleApi(t.ctx, { userId: 'Ufriend' }, 'home', { access: [1, null, ...keys] as any }) as any;
+    // 文字列以外を除いた先頭20個だけが見える（21番目は見えない）
+    const seen = home.practices.map((v: any) => v.practice.id);
+    expect(seen).toHaveLength(20);
+    expect(seen).not.toContain(created[20]);
   });
 });
 

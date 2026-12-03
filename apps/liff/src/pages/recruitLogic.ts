@@ -68,7 +68,6 @@ export function canPickForRemind(v: PracticeView, today: string): boolean {
   return v.canEdit && p.status === '募集中' && p.date >= today;
 }
 
-/** 選んだ予約情報のまとめ回答リンクと共有用文面を生成する */
 /** 予約情報の参加キー（参加リンクの k）。参加リンクが無い（終了・中止など）ときは空 */
 export function joinKeyOf(v: Pick<PracticeView, 'joinUrl'>): string {
   if (!v.joinUrl) return '';
@@ -79,6 +78,7 @@ export function joinKeyOf(v: Pick<PracticeView, 'joinUrl'>): string {
   }
 }
 
+/** 選んだ予約情報のまとめ回答リンクと共有用文面を生成する */
 export function buildSummaryAnswerShareData(
   picked: PracticeView[],
   baseUrl: string,
