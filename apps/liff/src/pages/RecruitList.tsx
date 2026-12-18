@@ -18,7 +18,7 @@ import {
 } from './calendarLogic';
 import { MyAnswerBadge, NoticeBell, TicketSub } from './List';
 import { DeleteConfirmDialog, Fee, Icon, Spinner, StatusBadge, Stub, Tabs, TopBar, go, place, useApp, useRunner } from '../ui';
-import { buildSummaryAnswerShareData, canPickForRemind, defaultRemindTargets, filterAvailableGroups, filterRecruitPractices, joinKeyOf, readRecruitScope, saveRecruitScope, sendResultToast, unsentGroupNames, type RecruitScope } from './recruitLogic';
+import { buildSummaryAnswerShareData, canPickForRemind, defaultRemindTargets, filterAvailableGroups, filterRecruitPractices, joinKeyOf, readRecruitScope, registerPath, saveRecruitScope, sendResultToast, unsentGroupNames, type RecruitScope } from './recruitLogic';
 
 /**
  * 「募集」。自分が登録した練習（管理者はすべての練習）を並べ、押すと募集・編集の画面へ。
@@ -172,7 +172,7 @@ export function RecruitListPage() {
           <button
             type="button"
             class="btn primary small"
-            onClick={() => (opened ? setOpened(null) : go('/register'))}
+            onClick={() => (opened ? setOpened(null) : go(registerPath(selectedDate, today)))}
           >
             <Icon name="plus" size={16} />
             予約を登録
@@ -270,7 +270,7 @@ export function RecruitListPage() {
           {admin && scope === 'mine' && all.length > 0 && (
             <p class="note">他の人が登録した予約情報は「すべて」で見られます</p>
           )}
-          <button class="btn primary" onClick={() => go('/register')}>
+          <button class="btn primary" onClick={() => go(registerPath(selectedDate, today))}>
             <Icon name="plus" size={18} />
             スタジオ予約を登録
           </button>

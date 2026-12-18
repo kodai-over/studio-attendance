@@ -29,7 +29,7 @@ function Router() {
     : path[0] === 'answer' ? (answerIds.length > 0 ? <AnswerPage ids={answerIds} /> : <ListPage initialTab="unanswered" />)
     : path[0] === 'recruit' && path[1] ? <DetailPage id={path[1]} focus={null} />
     : path[0] === 'recruit' ? <RecruitListPage />
-    : path[0] === 'register' ? <RegisterPage draftId={query.get('draft')} recruit={query.get('recruit') === '1'} />
+    : path[0] === 'register' ? <RegisterPage draftId={query.get('draft')} recruit={query.get('recruit') === '1'} date={query.get('date')} />
     : path[0] === 'settings' ? <SettingsPage />
     : path[0] === 'admin' ? <AdminPage />
     : path[0] === 'feedback' ? <FeedbackPage />

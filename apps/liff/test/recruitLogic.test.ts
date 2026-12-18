@@ -2,6 +2,8 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { Group, PracticeView } from '@studio-attendance/shared';
 import {
   buildSummaryAnswerShareData,
+  initialRegisterDate,
+  registerPath,
   canPickForRemind,
   canRemindGroup,
   filterAvailableGroups,
@@ -214,5 +216,27 @@ describe('まとめて募集を送る', () => {
     expect(unsentGroupNames([g('A')], ['A'])).toEqual([]);
     expect(sendResultToast([])).toEqual({ msg: '募集を送りました', error: false });
     expect(sendResultToast(['B', 'C'])).toEqual({ msg: 'B・Cには送れませんでした', error: true });
+  });
+});
+
+describe('registerPath / initialRegisterDate（カレンダーで選んだ日から予約を登録）', () => {
+  const today = '2026-12-18';
+  it('今日以降の日付を選んでいれば、その日付を付けて登録画面へ進む', () => {
+    expect(registerPath('2026-12-25', today)).toBe('/register?date=2026-12-25');
+    expect(registerPath('2026-12-18', today)).toBe('/register?date=2026-12-18');
+  });
+  it('日付を選んでいない・過去の日付なら、日付を付けない', () => {
+    expect(registerPath(null, today)).toBe('/register');
+    expect(registerPath('2026-12-17', today)).toBe('/register');
+  });
+  it('登録画面の最初の日付は、渡された日付（今日以降）にする', () => {
+    expect(initialRegisterDate('2026-12-25', today)).toBe('2026-12-25');
+    expect(initialRegisterDate('2026-12-18', today)).toBe('2026-12-18');
+  });
+  it('日付がない・過去・形が違うときは、今までどおり今日の7日後にする', () => {
+    expect(initialRegisterDate(null, today)).toBe('2026-12-25');
+    expect(initialRegisterDate('2026-12-01', today)).toBe('2026-12-25');
+    expect(initialRegisterDate('2026-13-40', today)).toBe('2026-12-25');
+    expect(initialRegisterDate('abc', today)).toBe('2026-12-25');
   });
 });
