@@ -1,4 +1,4 @@
-import { answerLink, labelDate, type Group, type PracticeView } from '@studio-attendance/shared';
+import { addDays, answerLink, labelDate, type Group, type PracticeView } from '@studio-attendance/shared';
 
 export type RecruitScope = 'mine' | 'all';
 export const RECRUIT_SCOPE_KEY = 'pb:recruitScope';
@@ -175,4 +175,23 @@ export function resolveRecruitGroups(
     unrecruited: available.filter((g) => !sentSet.has(g.id)),
     sent: available.filter((g) => sentSet.has(g.id)),
   };
+}
+
+/** 実在する YYYY-MM-DD か */
+function isValidIsoDate(s: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return false;
+  const d = new Date(`${s}T00:00:00Z`);
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === s;
+}
+
+/** 「予約を登録」の行き先。カレンダーで今日以降の日付を選んでいれば、その日付を渡す */
+export function registerPath(selectedDate: string | null, today: string): string {
+  return selectedDate && isValidIsoDate(selectedDate) && selectedDate >= today
+    ? `/register?date=${selectedDate}`
+    : '/register';
+}
+
+/** 予約登録画面の最初の日付。渡された日付が今日以降ならそれ、なければ今日の7日後 */
+export function initialRegisterDate(requested: string | null, today: string): string {
+  return requested && isValidIsoDate(requested) && requested >= today ? requested : addDays(today, 7);
 }

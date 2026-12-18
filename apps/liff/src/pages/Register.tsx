@@ -3,7 +3,7 @@ import { addDays, defaultFee, endAfterStart, labelDate, MAX_SCREENSHOTS, skipped
 import { api } from '../api';
 import { RoomInfo, RoomSelect, StudioSelect } from '../components/StudioRoom';
 import { appBaseUrl, shareLink } from '../liff';
-import { buildSummaryAnswerShareData, filterAvailableGroups } from './recruitLogic';
+import { buildSummaryAnswerShareData, filterAvailableGroups, initialRegisterDate } from './recruitLogic';
 import { BusyOverlay, Icon, ParsingProgressOverlay, Spinner, TopBar, go, useApp, useRunner } from '../ui';
 
 interface FormRow {
@@ -89,8 +89,11 @@ async function shrink(file: File): Promise<{ mimeType: string; data: string }> {
   return { mimeType: 'image/jpeg', data: url.slice(url.indexOf(',') + 1) };
 }
 
-/** recruit: 確認カードの「登録して募集」から開いた（ふだんの送り先を各予約に入れておく） */
-export function RegisterPage({ draftId, recruit = false }: { draftId: string | null; recruit?: boolean }) {
+/**
+ * recruit: 確認カードの「登録して募集」から開いた（ふだんの送り先を各予約に入れておく）
+ * date: 「募集」のカレンダーで選んでいた日付。今日以降なら最初の予約情報の日付にする
+ */
+export function RegisterPage({ draftId, recruit = false, date = null }: { draftId: string | null; recruit?: boolean; date?: string | null }) {
   const { me, toast, setPractices } = useApp();
   const [phase, setPhase] = useState<null | 'readingImage' | 'readingText' | 'saving'>(null);
   // 送り先に選べるのは、本人が入っているグループ（Bot も入っているもの）だけ。募集の画面と同じ
@@ -101,7 +104,7 @@ export function RegisterPage({ draftId, recruit = false }: { draftId: string | n
     if (defaults.length > 0) return defaults;
     return myGroups.length === 1 ? [myGroups[0].id] : [];
   })();
-  const [rows, setRows] = useState<FormRow[]>(() => [emptyRow({ date: addDays(toJstDate(new Date()), 7), groups: initialGroups })]);
+  const [rows, setRows] = useState<FormRow[]>(() => [emptyRow({ date: initialRegisterDate(date, toJstDate(new Date())), groups: initialGroups })]);
   // 募集先は予約ごとに、その予約の欄で選ぶ（空なら登録だけ）。2件以上なら下でまとめて付け外しもできる
   // 延長（既存の練習を伸ばす）と登録済みの予約には募集を送らないので、選べるのは新しく登録する予約だけ
   const pickable = (r: FormRow) => r.kind !== 'duplicate' && r.kind !== 'extension';
