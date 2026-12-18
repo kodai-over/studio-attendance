@@ -2329,10 +2329,6 @@ html {
 .cal-legend-item.tone-under-min .cal-chip-dot {
   background: var(--warning);
 }
-.cal-event-chip.tone-under-min-urgent .cal-chip-dot,
-.cal-legend-item.tone-under-min-urgent .cal-chip-dot {
-  background: var(--danger);
-}
 .cal-event-chip.tone-inactive .cal-chip-dot,
 .cal-legend-item.tone-inactive .cal-chip-dot {
   background: var(--text-3);

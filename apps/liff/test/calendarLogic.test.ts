@@ -225,7 +225,6 @@ describe('カレンダーロジック（calendarLogic）', () => {
   describe('getPracticeCalendarTone / formatCalendarPlace / formatCalendarCount（カレンダーセル表示・色分け判定）', () => {
     const toneSettings: CalendarToneSettings = {
       minDefault: 3,
-      cancelRules: [{ studio: 'worcle', daysBefore: 4, time: '10:00' }],
     };
 
     it('参加人数が最低人数以上の場合は met-min になる', () => {
@@ -251,7 +250,7 @@ describe('カレンダーロジック（calendarLogic）', () => {
       expect(getPracticeCalendarTone(v, toneSettings, now)).toBe('under-min');
     });
 
-    it('最低人数未達でキャンセル期限が近い（24時間以内）または過ぎている場合は under-min-urgent になる', () => {
+    it('最低人数未達なら、キャンセル期限が近くても過ぎていても under-min のまま（色を分けない）', () => {
       const v = createMockPracticeView({
         id: 'p3',
         date: '2026-11-10',
@@ -260,21 +259,9 @@ describe('カレンダーロジック（calendarLogic）', () => {
         goingCount: 2,
       });
       // 11/10 の worcle は 4日前 = 11/6 10:00 JST が期限
-      // 11/5 09:59 JST（期限まで24時間1分 = 余裕あり、under-min）
-      const nowNotSoon = new Date('2026-11-05T00:59:00Z');
-      expect(getPracticeCalendarTone(v, toneSettings, nowNotSoon)).toBe('under-min');
-
-      // 11/5 10:00 JST（期限までちょうど24時間 = isSoon、under-min-urgent）
-      const nowBorder = new Date('2026-11-05T01:00:00Z');
-      expect(getPracticeCalendarTone(v, toneSettings, nowBorder)).toBe('under-min-urgent');
-
-      // 11/5 12:00 JST（期限まで22時間 = isSoon、under-min-urgent）
-      const nowSoon = new Date('2026-11-05T03:00:00Z');
-      expect(getPracticeCalendarTone(v, toneSettings, nowSoon)).toBe('under-min-urgent');
-
-      // 11/7 12:00 JST（期限超過 = isPast、under-min-urgent）
-      const nowPast = new Date('2026-11-07T03:00:00Z');
-      expect(getPracticeCalendarTone(v, toneSettings, nowPast)).toBe('under-min-urgent');
+      expect(getPracticeCalendarTone(v, toneSettings, new Date('2026-11-05T00:59:00Z'))).toBe('under-min'); // 期限まで24時間1分
+      expect(getPracticeCalendarTone(v, toneSettings, new Date('2026-11-05T03:00:00Z'))).toBe('under-min'); // 期限まで22時間
+      expect(getPracticeCalendarTone(v, toneSettings, new Date('2026-11-07T03:00:00Z'))).toBe('under-min'); // 期限超過
     });
 
     it('中止または終了、および過去日付の予約情報は inactive になる', () => {
@@ -312,7 +299,6 @@ describe('カレンダーロジック（calendarLogic）', () => {
     it('トーン種別ごとのアクセシビリティ用ラベルが正しく返る', () => {
       expect(getCalendarToneLabel('met-min')).toBe('最低人数達成');
       expect(getCalendarToneLabel('under-min')).toBe('最低人数未達');
-      expect(getCalendarToneLabel('under-min-urgent')).toBe('最低人数未達かつキャンセル期限間近または超過');
       expect(getCalendarToneLabel('inactive')).toBe('中止または終了');
       expect(getCalendarToneLabel('neutral')).toBe('最低人数未確認');
     });
@@ -340,11 +326,11 @@ describe('カレンダーロジック（calendarLogic）', () => {
         status: '募集中',
       });
 
-      const vnode = CalendarEventChip({ v: p1, tone: 'under-min-urgent' });
+      const vnode = CalendarEventChip({ v: p1, tone: 'under-min' });
       expect(vnode).toBeDefined();
       expect(vnode.props.class).toContain('cal-event-chip');
-      expect(vnode.props.class).toContain('tone-under-min-urgent');
-      expect(vnode.props['aria-label']).toBe('2/8人 (最低人数未達かつキャンセル期限間近または超過)');
+      expect(vnode.props.class).toContain('tone-under-min');
+      expect(vnode.props['aria-label']).toBe('2/8人 (最低人数未達)');
 
       const jsonStr = JSON.stringify(vnode);
       expect(jsonStr).toContain('2/8人');
@@ -496,11 +482,10 @@ describe('カレンダーロジック（calendarLogic）', () => {
 
 
 describe('カレンダーの凡例（CALENDAR_LEGEND）', () => {
-  it('点の色4種類を、用語集の短い呼び方で、この順に並べる', () => {
+  it('点の色3種類を、用語集の短い呼び方で、この順に並べる', () => {
     expect(CALENDAR_LEGEND).toEqual([
       { tone: 'met-min', label: '最低人数達成' },
       { tone: 'under-min', label: '最低人数未達' },
-      { tone: 'under-min-urgent', label: '期限間近で未達' },
       { tone: 'inactive', label: '中止・終了' },
     ]);
   });

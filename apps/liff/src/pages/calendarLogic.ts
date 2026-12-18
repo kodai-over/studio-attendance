@@ -1,9 +1,7 @@
 import {
-  computeCancelDeadline,
   isActive,
   isHoliday,
   toJstDate,
-  type CancelRule,
   type PracticeView,
 } from '@studio-attendance/shared';
 
@@ -159,12 +157,11 @@ export function groupPracticesByDate(practices: PracticeView[]): Map<string, Pra
 /**
  * カレンダーセル内での予約情報の色分け種別
  * - 'met-min': 最低人数達成（通常・緑系）
- * - 'under-min': 最低人数未達（注意・黄/アンバー系）
- * - 'under-min-urgent': 最低人数未達 かつ キャンセル期限間近(24h以内)または超過（警告・赤系）
+ * - 'under-min': 最低人数未達（注意・橙系）。キャンセル期限が近いかどうかでは分けない（橙と赤が見分けにくいため）
  * - 'inactive': 中止または終了（グレー系）
  * - 'neutral': 設定未ロード等による中立（グレー系）
  */
-export type CalendarEventTone = 'met-min' | 'under-min' | 'under-min-urgent' | 'inactive' | 'neutral';
+export type CalendarEventTone = 'met-min' | 'under-min' | 'inactive' | 'neutral';
 
 export function getCalendarToneLabel(tone: CalendarEventTone): string {
   switch (tone) {
@@ -172,8 +169,6 @@ export function getCalendarToneLabel(tone: CalendarEventTone): string {
       return '最低人数達成';
     case 'under-min':
       return '最低人数未達';
-    case 'under-min-urgent':
-      return '最低人数未達かつキャンセル期限間近または超過';
     case 'inactive':
       return '中止または終了';
     case 'neutral':
@@ -185,13 +180,11 @@ export function getCalendarToneLabel(tone: CalendarEventTone): string {
 export const CALENDAR_LEGEND: readonly { tone: CalendarEventTone; label: string }[] = [
   { tone: 'met-min', label: '最低人数達成' },
   { tone: 'under-min', label: '最低人数未達' },
-  { tone: 'under-min-urgent', label: '期限間近で未達' },
   { tone: 'inactive', label: '中止・終了' },
 ];
 
 export interface CalendarToneSettings {
   minDefault: number;
-  cancelRules: CancelRule[];
 }
 
 export function getPracticeCalendarTone(
@@ -210,10 +203,6 @@ export function getPracticeCalendarTone(
   const min = p.min ?? settings.minDefault;
   if (v.goingCount >= min) {
     return 'met-min';
-  }
-  const deadline = computeCancelDeadline(p.date, p.studio, settings.cancelRules ?? [], now);
-  if (deadline && (deadline.isSoon || deadline.isPast)) {
-    return 'under-min-urgent';
   }
   return 'under-min';
 }
