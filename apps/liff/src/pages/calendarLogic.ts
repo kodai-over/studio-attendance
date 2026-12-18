@@ -181,6 +181,14 @@ export function getCalendarToneLabel(tone: CalendarEventTone): string {
   }
 }
 
+/** カレンダーの下に出す凡例。点の色の意味を、用語集の短い呼び方で並べる（最低人数未確認は一時的な状態なので出さない） */
+export const CALENDAR_LEGEND: readonly { tone: CalendarEventTone; label: string }[] = [
+  { tone: 'met-min', label: '最低人数達成' },
+  { tone: 'under-min', label: '最低人数未達' },
+  { tone: 'under-min-urgent', label: '期限間近で未達' },
+  { tone: 'inactive', label: '中止・終了' },
+];
+
 export interface CalendarToneSettings {
   minDefault: number;
   cancelRules: CancelRule[];

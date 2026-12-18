@@ -2321,20 +2321,40 @@ html {
   border-radius: 50%;
   background: var(--text-2);
 }
-.cal-event-chip.tone-met-min .cal-chip-dot {
+.cal-event-chip.tone-met-min .cal-chip-dot,
+.cal-legend-item.tone-met-min .cal-chip-dot {
   background: var(--success);
 }
-.cal-event-chip.tone-under-min .cal-chip-dot {
+.cal-event-chip.tone-under-min .cal-chip-dot,
+.cal-legend-item.tone-under-min .cal-chip-dot {
   background: var(--warning);
 }
-.cal-event-chip.tone-under-min-urgent .cal-chip-dot {
+.cal-event-chip.tone-under-min-urgent .cal-chip-dot,
+.cal-legend-item.tone-under-min-urgent .cal-chip-dot {
   background: var(--danger);
 }
-.cal-event-chip.tone-inactive .cal-chip-dot {
+.cal-event-chip.tone-inactive .cal-chip-dot,
+.cal-legend-item.tone-inactive .cal-chip-dot {
   background: var(--text-3);
 }
 .cal-event-chip.tone-neutral .cal-chip-dot {
   background: var(--text-3);
+}
+.cal-legend {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--sp-1) var(--sp-3);
+  margin: var(--sp-2) 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--fs-2xs);
+  color: var(--text-2);
+}
+.cal-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-1);
 }
 
 /* ---------- 横画面・広い画面：左サイドバー ---------- */

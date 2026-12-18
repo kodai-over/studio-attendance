@@ -3,6 +3,7 @@ import { labelDate, toJstDate, type PracticeView } from '@studio-attendance/shar
 import { Icon, useApp } from '../ui';
 import {
   buildMonthDays,
+  CALENDAR_LEGEND,
   formatCalendarCount,
   formatYearMonth,
   getCalendarToneLabel,
@@ -188,6 +189,20 @@ export function CalendarView({
           </div>
         </div>
       ))}
+
+      {/* 点の色の意味。縮めたときは隠す */}
+      <div class="cal-fold" aria-hidden={compact} data-open={!compact}>
+        <div class="cal-fold-inner">
+          <ul class="cal-legend" aria-label="点の色の意味">
+            {CALENDAR_LEGEND.map((item) => (
+              <li key={item.tone} class={`cal-legend-item tone-${item.tone}`}>
+                <span class="cal-chip-dot" aria-hidden="true" />
+                {item.label}
+              </li>
+            ))}
+          </ul>
+        </div>
+      </div>
     </div>
   );
 }

@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { Answer, AttendeeView, PracticeStatus, PracticeView } from '@studio-attendance/shared';
 import {
   buildMonthDays,
+  CALENDAR_LEGEND,
   computeScrollOffset,
   filterByDayKind,
   formatCalendarCount,
@@ -493,3 +494,14 @@ describe('カレンダーロジック（calendarLogic）', () => {
   });
 });
 
+
+describe('カレンダーの凡例（CALENDAR_LEGEND）', () => {
+  it('点の色4種類を、用語集の短い呼び方で、この順に並べる', () => {
+    expect(CALENDAR_LEGEND).toEqual([
+      { tone: 'met-min', label: '最低人数達成' },
+      { tone: 'under-min', label: '最低人数未達' },
+      { tone: 'under-min-urgent', label: '期限間近で未達' },
+      { tone: 'inactive', label: '中止・終了' },
+    ]);
+  });
+});
