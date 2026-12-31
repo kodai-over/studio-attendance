@@ -68,7 +68,7 @@ function WhenField({ label, auto, initial, value, onChange, min, date, start, ho
             setOpen(true);
           }}
         >
-          <option value="auto">自動（{auto}）</option>
+          <option value="auto">自動{auto}</option>
           <option value="custom">日時を指定</option>
         </SelectKey>
       </div>
@@ -97,7 +97,7 @@ export function CancelAtField({ date, start, studio, value, onChange }: { date: 
   const { me } = useApp();
   const auto = isValidDate(date) && studio ? practiceCancelDeadline({ date, studio }, me.settings.cancelRules) : null;
   const initial = auto ? `${auto.date} ${auto.time}` : isValidDate(date) ? `${addDays(date, -1)} 10:00` : ' 10:00';
-  return <WhenField label="キャンセル期限" auto={auto?.formatted ?? 'なし'} initial={initial} value={value} onChange={onChange} date={date} start={start} />;
+  return <WhenField label="キャンセル期限" auto={auto ? ` ${auto.formatted}` : '（なし）'} initial={initial} value={value} onChange={onChange} date={date} start={start} />;
 }
 
 /** リマインド。自動は開始の24時間前。毎時の処理で送るので、時刻は1時間単位 */
@@ -106,7 +106,7 @@ export function RemindAtField({ date, start, value, onChange }: { date: string; 
   return (
     <WhenField
       label="リマインド"
-      auto={before && start ? `${labelDate(before)} ${start}` : '開始の24時間前'}
+      auto={before && start ? ` ${labelDate(before)} ${start}` : '（開始の24時間前）'}
       initial={`${before} ${start ? start.slice(0, 2) : '19'}:00`}
       value={value}
       onChange={onChange}

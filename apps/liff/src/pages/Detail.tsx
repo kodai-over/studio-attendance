@@ -2,8 +2,8 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import { durationLabel, endAfterStart, practiceCancelDeadline, roomInfo, yen, type Answer, type AttendeeView, type PracticePatch, type PracticeView } from '@studio-attendance/shared';
 import { api } from '../api';
 import { CancelAtField, RemindAtField } from '../components/Timing';
-import { FeeField } from '../components/FeeField';
-import { parseFee } from '../components/pickLogic';
+import { NumberField } from '../components/NumberField';
+import { NUMBER_RULES, numberErrorMessage, parseNumber, practiceNumberErrors } from '../components/numberLogic';
 import { TimeField } from '../components/Pick';
 import { RoomSelect } from '../components/StudioRoom';
 import { openCalendar, prefersIcs, shareLink } from '../liff';
@@ -467,7 +467,7 @@ export function EditForm({
     remindAt: p.remindAt ?? '',
   });
   const set = (k: keyof typeof f) => (e: Event) => setF({ ...f, [k]: (e.currentTarget as HTMLInputElement).value });
-  const num = (s: string) => (s.trim() === '' ? null : Number(s));
+  const wrong = practiceNumberErrors(f);
 
   return (
     <>
@@ -483,20 +483,11 @@ export function EditForm({
             <TimeField label="終了" value={f.end} fallback="21:00" onChange={(end) => setF((c) => ({ ...c, end }))} />
             <RoomSelect studios={me.settings.studios} studio={p.studio} value={f.room} onChange={(room) => setF({ ...f, room })} />
           </div>
-          <FeeField value={f.fee} onChange={(fee) => setF((c) => ({ ...c, fee }))} />
+          <NumberField label="スタジオ代 ¥" placeholder="円" rule={NUMBER_RULES.fee} value={f.fee} onChange={(fee) => setF((c) => ({ ...c, fee }))} />
           <div class="grid3">
-            <label class="field">
-              <span>上限人数</span>
-              <input type="number" inputMode="numeric" placeholder="なし" value={f.max} onInput={set('max')} />
-            </label>
-            <label class="field">
-              <span>最低人数</span>
-              <input type="number" inputMode="numeric" placeholder={`標準 ${me.settings.minDefault}人`} value={f.min} onInput={set('min')} />
-            </label>
-            <label class="field">
-              <span>1人あたり ¥</span>
-              <input type="number" inputMode="numeric" placeholder="自動" value={f.feeOverride} onInput={set('feeOverride')} />
-            </label>
+            <NumberField label="上限人数" placeholder="なし" rule={NUMBER_RULES.people} value={f.max} onChange={(max) => setF((c) => ({ ...c, max }))} error={wrong.max} />
+            <NumberField label="最低人数" placeholder={`標準 ${me.settings.minDefault}人`} rule={NUMBER_RULES.people} value={f.min} onChange={(min) => setF((c) => ({ ...c, min }))} error={wrong.min} />
+            <NumberField label="1人あたり ¥" placeholder="自動" rule={NUMBER_RULES.perPerson} value={f.feeOverride} onChange={(feeOverride) => setF((c) => ({ ...c, feeOverride }))} error={wrong.feeOverride} />
           </div>
           <div class="pick-list">
             <CancelAtField date={p.date} start={f.start} studio={p.studio} value={f.cancelAt} onChange={(cancelAt) => setF((c) => ({ ...c, cancelAt }))} />
@@ -508,9 +499,9 @@ export function EditForm({
           </label>
           <button
             class="btn primary block"
-            disabled={busy || parseFee(f.fee) === undefined}
+            disabled={busy || numberErrorMessage(wrong) != null}
             onClick={() =>
-              onSave({ start: f.start, end: f.end, room: f.room, fee: parseFee(f.fee) ?? 0, max: num(f.max), min: num(f.min), feeOverride: num(f.feeOverride), memo: f.memo, cancelAt: f.cancelAt || null, remindAt: f.remindAt || null })
+              onSave({ start: f.start, end: f.end, room: f.room, fee: parseNumber(f.fee, NUMBER_RULES.fee) ?? 0, max: parseNumber(f.max, NUMBER_RULES.people) ?? null, min: parseNumber(f.min, NUMBER_RULES.people) ?? null, feeOverride: parseNumber(f.feeOverride, NUMBER_RULES.perPerson) ?? null, memo: f.memo, cancelAt: f.cancelAt || null, remindAt: f.remindAt || null })
             }
           >
             保存

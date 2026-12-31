@@ -2,8 +2,8 @@ import { useEffect, useState } from 'preact/hooks';
 import { addDays, defaultFee, durationLabel, endAfterStart, labelDate, MAX_SCREENSHOTS, skippedNote, timingError, toJstDate, type DraftItemKind, type NewPracticeInput, type Reservation } from '@studio-attendance/shared';
 import { api } from '../api';
 import { CancelAtField, RemindAtField, shiftDateTime } from '../components/Timing';
-import { FeeField } from '../components/FeeField';
-import { FEE_ERROR, parseFee } from '../components/pickLogic';
+import { NumberField } from '../components/NumberField';
+import { NUMBER_RULES, numberErrorMessage, parseNumber, practiceNumberErrors } from '../components/numberLogic';
 import { DateKey, PickField, TimeField } from '../components/Pick';
 import { RoomInfo, RoomSelect, StudioSelect } from '../components/StudioRoom';
 import { appBaseUrl, shareLink } from '../liff';
@@ -239,7 +239,8 @@ export function RegisterPage({ draftId, recruit = false, date = null }: { draftI
   };
 
   const submit = async (withLink = false) => {
-    if (rows.some((r) => r.kind !== 'duplicate' && parseFee(r.fee) === undefined)) return toast(FEE_ERROR, true);
+    const badNumber = rows.filter((r) => r.kind !== 'duplicate').map((r) => numberErrorMessage(practiceNumberErrors(r))).find(Boolean);
+    if (badNumber) return toast(badNumber, true);
     const items: NewPracticeInput[] = rows
       .filter((r) => r.kind !== 'duplicate')
       .map((r) => ({
@@ -248,9 +249,9 @@ export function RegisterPage({ draftId, recruit = false, date = null }: { draftI
         end: r.end,
         studio: r.studio.trim(),
         room: r.room.trim(),
-        fee: parseFee(r.fee) ?? null,
-        max: r.max.trim() ? Number(r.max) : null,
-        min: r.min.trim() ? Number(r.min) : null,
+        fee: parseNumber(r.fee, NUMBER_RULES.fee) ?? null,
+        max: parseNumber(r.max, NUMBER_RULES.people) ?? null,
+        min: parseNumber(r.min, NUMBER_RULES.people) ?? null,
         memo: r.memo,
         cancelAt: r.cancelAt || null,
         remindAt: r.remindAt || null,
@@ -365,7 +366,10 @@ export function RegisterPage({ draftId, recruit = false, date = null }: { draftI
                 </div>
               </div>
               <RoomInfo studios={me.settings.studios} studio={r.studio} room={r.room} />
-              <FeeField
+              <NumberField
+                label="スタジオ代 ¥"
+                placeholder="円"
+                rule={NUMBER_RULES.fee}
                 value={r.fee}
                 onChange={(v) => update(r.key, 'fee', v)}
                 badge={r.feeAuto && r.fee !== '' && <span class="label" title="スタジオの料金表（曜日・時間帯）から計算">自動</span>}
@@ -376,14 +380,8 @@ export function RegisterPage({ draftId, recruit = false, date = null }: { draftI
                   人数・期限・リマインド・メモ
                 </summary>
                 <div class="grid2">
-                  <label class="field">
-                    <span>上限人数</span>
-                    <input type="number" inputMode="numeric" placeholder="なし" value={r.max} onInput={(e) => update(r.key, 'max', e.currentTarget.value)} />
-                  </label>
-                  <label class="field">
-                    <span>最低人数</span>
-                    <input type="number" inputMode="numeric" placeholder={`標準 ${me.settings.minDefault}人`} value={r.min} onInput={(e) => update(r.key, 'min', e.currentTarget.value)} />
-                  </label>
+                  <NumberField label="上限人数" placeholder="なし" rule={NUMBER_RULES.people} value={r.max} onChange={(v) => update(r.key, 'max', v)} error={practiceNumberErrors(r).max} />
+                  <NumberField label="最低人数" placeholder={`標準 ${me.settings.minDefault}人`} rule={NUMBER_RULES.people} value={r.min} onChange={(v) => update(r.key, 'min', v)} error={practiceNumberErrors(r).min} />
                 </div>
                 <div class="pick-list">
                   <CancelAtField date={r.date} start={r.start} studio={r.studio} value={r.cancelAt} onChange={(v) => update(r.key, 'cancelAt', v)} />

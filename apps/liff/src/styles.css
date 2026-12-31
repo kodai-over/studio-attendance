@@ -1633,6 +1633,7 @@ select + input {
 }
 .pick-line {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--sp-3);
 }
@@ -1645,7 +1646,7 @@ select + input {
 }
 .pick-keys {
   display: flex;
-  flex: 1;
+  flex: 1 1 auto;
   flex-wrap: wrap;
   justify-content: flex-end;
   gap: var(--sp-2);
@@ -1983,6 +1984,7 @@ input[aria-invalid='true']:focus {
 /* キャンセル期限：スタジオ・何日前・時刻。時刻が切れないよう、日数の欄を狭くする */
 .grid3.rule-cols {
   grid-template-columns: 1.2fr 0.6fr 1.3fr;
+  align-items: start;
 }
 .grid-labels {
   margin-bottom: var(--sp-1);

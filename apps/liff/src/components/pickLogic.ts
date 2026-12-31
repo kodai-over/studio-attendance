@@ -35,12 +35,3 @@ export function longDate(date: string): string {
   const [y, m, d] = date.split('-').map(Number);
   return `${y}年${m}月${d}日（${weekday(date)}）`;
 }
-
-export const FEE_ERROR = 'スタジオ代は7桁までの数字で入力してください';
-
-/** スタジオ代の入力を読む。空は null、0以上の整数として読めなければ undefined。全角の数字・「,」・「¥」・「円」は許す */
-export function parseFee(text: string): number | null | undefined {
-  const s = text.normalize('NFKC').replace(/[,\s]/g, '').replace(/^[¥\\]/, '').replace(/円$/, '');
-  if (s === '') return text.trim() === '' ? null : undefined;
-  return /^\d{1,7}$/.test(s) ? Number(s) : undefined;
-}
