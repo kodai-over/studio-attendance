@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { addMonths, longDate, monthDays, monthDiff } from '../src/components/pickLogic';
+import { addMonths, longDate, monthDays, monthDiff, parseFee } from '../src/components/pickLogic';
 
 describe('選ぶ欄のカレンダー', () => {
   it('月を動かす。ない日は月末にする', () => {
@@ -14,4 +14,13 @@ describe('選ぶ欄のカレンダー', () => {
     expect(days.filter(Boolean)).toHaveLength(31);
   });
   it('曜日付きで出す', () => expect(longDate('2027-01-22')).toBe('2027年1月22日（金）'));
+});
+
+describe('スタジオ代の入力', () => {
+  it('数字・全角・区切り・円を読み、空は null', () => {
+    expect(['4400', '４４００', '4,400円', '¥4,400', '0', ' '].map(parseFee)).toEqual([4400, 4400, 4400, 4400, 0, null]);
+  });
+  it('数字でないもの・負・小数・8桁以上は誤り', () => {
+    expect(['abc', '-100', '1.5', '4e3', '12345678', '円'].map(parseFee)).toEqual(Array(6).fill(undefined));
+  });
 });

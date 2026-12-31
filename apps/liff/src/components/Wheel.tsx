@@ -30,6 +30,8 @@ export function Wheel({ label, items, value, loop, onChange }: { label: string; 
   latest.current = { index, value, onChange };
   /** こちらから動かしている間の行き先 */
   const target = useRef<number | null>(null);
+  /** こちらから動かし始めた時刻 */
+  const movedAt = useRef(0);
   const settle = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const back = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const touching = useRef(false);
@@ -48,7 +50,10 @@ export function Wheel({ label, items, value, loop, onChange }: { label: string; 
     const base = Math.floor(now / n) * n + to;
     const row = loop ? [base - n, base, base + n].reduce((a, b) => (Math.abs(b - now) < Math.abs(a - now) ? b : a)) : to;
     target.current = row;
+    turning.current = false;
+    movedAt.current = Date.now();
     el.scrollTo({ top: row * ROW, behavior: smooth() });
+    settleSoon();
   };
 
   useLayoutEffect(() => {
@@ -77,11 +82,23 @@ export function Wheel({ label, items, value, loop, onChange }: { label: string; 
     };
   }, []);
 
-  const settleSoon = () => {
+  // 回っている途中でほかの所（「決定」など）を押したら、見えている値を先に伝える
+  useEffect(() => {
+    const onDown = (e: PointerEvent) => {
+      const el = ref.current;
+      if (el && turning.current && target.current === null && e.target instanceof Node && !el.contains(e.target)) report(el);
+    };
+    document.addEventListener('pointerdown', onDown, true);
+    return () => document.removeEventListener('pointerdown', onDown, true);
+  }, []);
+
+  function settleSoon() {
     clearTimeout(settle.current);
     settle.current = setTimeout(() => {
       const el = ref.current;
       if (!el || touching.current) return;
+      // こちらから動かしている途中で一瞬止まっただけなら、着くまで待つ（途中の値を、選んだ値として扱わない）
+      if (target.current !== null && Math.round(el.scrollTop / ROW) !== target.current && Date.now() - movedAt.current < 1500) return settleSoon();
       if (target.current === null) report(el);
       target.current = null;
       turning.current = false;
@@ -92,7 +109,7 @@ export function Wheel({ label, items, value, loop, onChange }: { label: string; 
       // 選べない値で止まったら、受け入れられた値へ戻す
       back.current = setTimeout(() => moveTo(latest.current.index), 50);
     }, 150);
-  };
+  }
 
   /** 押す・キーで選ぶ。回っている途中でも、選んだ値へ動かす */
   const choose = (next: number) => {

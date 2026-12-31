@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import { durationLabel, endAfterStart, practiceCancelDeadline, roomInfo, yen, type Answer, type AttendeeView, type PracticePatch, type PracticeView } from '@studio-attendance/shared';
 import { api } from '../api';
 import { CancelAtField, RemindAtField } from '../components/Timing';
+import { FeeField } from '../components/FeeField';
+import { parseFee } from '../components/pickLogic';
 import { TimeField } from '../components/Pick';
 import { RoomSelect } from '../components/StudioRoom';
 import { openCalendar, prefersIcs, shareLink } from '../liff';
@@ -481,10 +483,7 @@ export function EditForm({
             <TimeField label="終了" value={f.end} fallback="21:00" onChange={(end) => setF((c) => ({ ...c, end }))} />
             <RoomSelect studios={me.settings.studios} studio={p.studio} value={f.room} onChange={(room) => setF({ ...f, room })} />
           </div>
-          <label class="field">
-            <span>スタジオ代 ¥</span>
-            <input type="number" inputMode="numeric" value={f.fee} onInput={set('fee')} />
-          </label>
+          <FeeField value={f.fee} onChange={(fee) => setF((c) => ({ ...c, fee }))} />
           <div class="grid3">
             <label class="field">
               <span>上限人数</span>
@@ -500,7 +499,7 @@ export function EditForm({
             </label>
           </div>
           <div class="pick-list">
-            <CancelAtField date={p.date} studio={p.studio} value={f.cancelAt} onChange={(cancelAt) => setF((c) => ({ ...c, cancelAt }))} />
+            <CancelAtField date={p.date} start={f.start} studio={p.studio} value={f.cancelAt} onChange={(cancelAt) => setF((c) => ({ ...c, cancelAt }))} />
             <RemindAtField date={p.date} start={f.start} value={f.remindAt} onChange={(remindAt) => setF((c) => ({ ...c, remindAt }))} />
           </div>
           <label class="field">
@@ -509,9 +508,9 @@ export function EditForm({
           </label>
           <button
             class="btn primary block"
-            disabled={busy}
+            disabled={busy || parseFee(f.fee) === undefined}
             onClick={() =>
-              onSave({ start: f.start, end: f.end, room: f.room, fee: Number(f.fee) || 0, max: num(f.max), min: num(f.min), feeOverride: num(f.feeOverride), memo: f.memo, cancelAt: f.cancelAt || null, remindAt: f.remindAt || null })
+              onSave({ start: f.start, end: f.end, room: f.room, fee: parseFee(f.fee) ?? 0, max: num(f.max), min: num(f.min), feeOverride: num(f.feeOverride), memo: f.memo, cancelAt: f.cancelAt || null, remindAt: f.remindAt || null })
             }
           >
             保存

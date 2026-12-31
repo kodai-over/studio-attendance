@@ -4,7 +4,7 @@
  * 選択肢は中身の幅のプルダウン。操作は HCJ Battle Suite の入力欄にそろえている。
  */
 import type { ComponentChildren, JSX, RefObject } from 'preact';
-import { useEffect, useId, useRef, useState } from 'preact/hooks';
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { addDays, isHoliday, isValidDate, toJstDate, weekday } from '@studio-attendance/shared';
 import { Icon } from '../ui';
 import { addMonths, longDate, monthDays, monthDiff, monthOf } from './pickLogic';
@@ -82,17 +82,20 @@ function placeBelow(dialog: HTMLElement, anchor: HTMLElement) {
   Object.assign(dialog.style, { margin: '0', right: 'auto', bottom: 'auto', top: `${top}px`, left: `${left}px` });
 }
 
-function CalendarSheet({ title, anchor, onClose, children }: { title: string; anchor: RefObject<HTMLElement | null>; onClose: () => void; children: ComponentChildren }) {
+function CalendarSheet({ title, narrow, anchor, onClose, children }: { title: string; narrow?: boolean; anchor: RefObject<HTMLElement | null>; onClose: () => void; children: ComponentChildren }) {
   const ref = useRef<HTMLDialogElement>(null);
   const wide = useWide();
-  useEffect(() => {
+  // 中身は開いてから描く（閉じている間は、ホイールを今の値の行に合わせられないため）
+  const [shown, setShown] = useState(false);
+  useLayoutEffect(() => {
     const dialog = ref.current;
     if (dialog && !dialog.open) dialog.showModal();
+    setShown(true);
     return () => dialog?.close();
   }, []);
   useEffect(() => {
     const dialog = ref.current;
-    if (!dialog || !wide) return;
+    if (!dialog || !wide || !shown) return;
     const place = () => anchor.current && placeBelow(dialog, anchor.current);
     place();
     window.addEventListener('resize', place);
@@ -102,11 +105,11 @@ function CalendarSheet({ title, anchor, onClose, children }: { title: string; an
       window.removeEventListener('scroll', place, true);
       dialog.removeAttribute('style');
     };
-  }, [wide]);
+  }, [wide, shown]);
   return (
     <dialog
       ref={ref}
-      class="pick-sheet"
+      class={`pick-sheet${narrow ? ' is-narrow' : ''}`}
       aria-label={title}
       onCancel={(e) => {
         e.preventDefault();
@@ -121,7 +124,7 @@ function CalendarSheet({ title, anchor, onClose, children }: { title: string; an
             <Icon name="x" size={20} />
           </button>
         </div>
-        {children}
+        {shown && children}
       </div>
     </dialog>
   );
@@ -131,10 +134,11 @@ const SWIPE = 40;
 const WEEK = ['月', '火', '水', '木', '金', '土', '日'];
 const monthTitle = (date: string) => `${Number(date.slice(0, 4))}年${Number(date.slice(5, 7))}月`;
 
-function PickCalendar({ value, min, max, onPick }: { value: string; min?: string; max?: string; onPick: (date: string) => void }) {
+function PickCalendar({ value, min, max, single, onPick }: { value: string; min?: string; max?: string; /** 広い画面でも1ヶ月だけにする */ single?: boolean; onPick: (date: string) => void }) {
   const today = toJstDate(new Date());
   const clamp = (d: string) => (min && d < min ? min : max && d > max ? max : d);
-  const count = useWide() ? 2 : 1;
+  const wide = useWide();
+  const count = wide && !single ? 2 : 1;
   /** キーボードで動く先の日 */
   const [cursor, setCursor] = useState(() => clamp(isValidDate(value) ? value : today));
   /** 左（1ヶ月のときは唯一）の月。どの日でもよい */
@@ -274,7 +278,11 @@ function PickCalendar({ value, min, max, onPick }: { value: string; min?: string
                     aria-disabled={off || undefined}
                     aria-current={d === today ? 'date' : undefined}
                     class={`pick-day${w === '日' || isHoliday(d) ? ' sun' : w === '土' ? ' sat' : ''}`}
-                    onClick={() => !off && onPick(d)}
+                    onClick={() => {
+                      if (off) return;
+                      setCursor(d);
+                      onPick(d);
+                    }}
                   >
                     {Number(d.slice(8))}
                   </button>
@@ -313,7 +321,7 @@ function MonthWheels({ date, thisYear, onChange }: { date: string; thisYear: num
 let shutOpen: (() => void) | null = null;
 
 /** 時刻のホイールの開け閉め。key は行の右に、panel は行のすぐ下に置く */
-export function useTimeKey({ label, value, onChange, fallback, hourly = false }: { label: string; value: string; onChange: (v: string) => void; fallback: string; hourly?: boolean }) {
+function useTimeKey({ label, value, onChange, fallback }: { label: string; value: string; onChange: (v: string) => void; fallback: string }) {
   const [open, setOpen] = useState(false);
   const id = useId();
   const keyRef = useRef<HTMLButtonElement>(null);
@@ -384,7 +392,7 @@ export function useTimeKey({ label, value, onChange, fallback, hourly = false }:
     panel: open && (
       <div id={id} ref={panelRef} class="time-panel" onKeyDown={onKeyDown}>
         <div>
-          <TimeWheels label={label} value={value || fallback} onChange={onChange} hourly={hourly} />
+          <TimeWheels label={label} value={value || fallback} onChange={onChange} />
         </div>
       </div>
     ),
@@ -395,7 +403,7 @@ const numbers = (count: number) => Array.from({ length: count }, (_, value) => (
 const HOURS = numbers(24);
 const MINUTES = numbers(60);
 
-function TimeWheels({ label, value, onChange, hourly }: { label: string; value: string; onChange: (v: string) => void; hourly: boolean }) {
+function TimeWheels({ label, value, onChange, hourly }: { label: string; value: string; onChange: (v: string) => void; hourly?: boolean }) {
   const [hour, minute] = value.split(':').map(Number);
   // 2つのホイールが同時に回っていても、もう片方の新しい値を消さない
   const latest = useRef({ hour, minute });
@@ -424,5 +432,45 @@ export function TimeField({ label, value, onChange, fallback }: { label: string;
     <PickField label={label} below={panel}>
       {key}
     </PickField>
+  );
+}
+
+/**
+ * 日付と時刻を一度に選ぶシート。カレンダーの下（広い画面では右）にホイールを並べ、「決定」で両方を決める。閉じただけなら変えない。
+ * check は選んでいる日時の誤り（問題なければ null）
+ */
+export function DateTimeSheet({ title, value, min, max, hourly, anchor, check, onDecide, onClose }: {
+  title: string;
+  /** 'YYYY-MM-DD HH:mm' */
+  value: string;
+  min?: string;
+  max?: string;
+  hourly?: boolean;
+  anchor: RefObject<HTMLElement | null>;
+  check: (value: string) => string | null;
+  onDecide: (value: string) => void;
+  onClose: () => void;
+}) {
+  const [draft, setDraft] = useState(() => {
+    const [date = '', time = ''] = value.split(' ');
+    return { date, time };
+  });
+  const text = `${draft.date} ${draft.time}`;
+  const wrong = draft.date ? check(text) : null;
+  return (
+    <CalendarSheet title={title} narrow anchor={anchor} onClose={onClose}>
+      <div class="pick-both">
+        <PickCalendar single value={draft.date} min={min} max={max} onPick={(date) => setDraft((d) => ({ ...d, date }))} />
+        <TimeWheels label={`${title}の時刻`} value={draft.time} hourly={hourly} onChange={(time) => setDraft((d) => ({ ...d, time }))} />
+      </div>
+      <div class="pick-foot">
+        <p class={`pick-now${wrong ? ' is-wrong' : ''}`} role="status">
+          {wrong ?? (draft.date ? `${longDate(draft.date)}${draft.time}` : '日付を選んでください')}
+        </p>
+        <button type="button" class="btn primary block" disabled={!draft.date || !!wrong} onClick={() => onDecide(text)}>
+          決定
+        </button>
+      </div>
+    </CalendarSheet>
   );
 }

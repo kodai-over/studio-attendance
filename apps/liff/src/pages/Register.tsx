@@ -2,6 +2,8 @@ import { useEffect, useState } from 'preact/hooks';
 import { addDays, defaultFee, durationLabel, endAfterStart, labelDate, MAX_SCREENSHOTS, skippedNote, timingError, toJstDate, type DraftItemKind, type NewPracticeInput, type Reservation } from '@studio-attendance/shared';
 import { api } from '../api';
 import { CancelAtField, RemindAtField, shiftDateTime } from '../components/Timing';
+import { FeeField } from '../components/FeeField';
+import { FEE_ERROR, parseFee } from '../components/pickLogic';
 import { DateKey, PickField, TimeField } from '../components/Pick';
 import { RoomInfo, RoomSelect, StudioSelect } from '../components/StudioRoom';
 import { appBaseUrl, shareLink } from '../liff';
@@ -237,6 +239,7 @@ export function RegisterPage({ draftId, recruit = false, date = null }: { draftI
   };
 
   const submit = async (withLink = false) => {
+    if (rows.some((r) => r.kind !== 'duplicate' && parseFee(r.fee) === undefined)) return toast(FEE_ERROR, true);
     const items: NewPracticeInput[] = rows
       .filter((r) => r.kind !== 'duplicate')
       .map((r) => ({
@@ -245,7 +248,7 @@ export function RegisterPage({ draftId, recruit = false, date = null }: { draftI
         end: r.end,
         studio: r.studio.trim(),
         room: r.room.trim(),
-        fee: r.fee.trim() ? Number(r.fee) : null,
+        fee: parseFee(r.fee) ?? null,
         max: r.max.trim() ? Number(r.max) : null,
         min: r.min.trim() ? Number(r.min) : null,
         memo: r.memo,
@@ -362,12 +365,11 @@ export function RegisterPage({ draftId, recruit = false, date = null }: { draftI
                 </div>
               </div>
               <RoomInfo studios={me.settings.studios} studio={r.studio} room={r.room} />
-              <label class="field">
-                <span>
-                  スタジオ代 ¥{r.feeAuto && r.fee !== '' && <span class="label" title="スタジオの料金表（曜日・時間帯）から計算">自動</span>}
-                </span>
-                <input type="number" inputMode="numeric" placeholder="円" value={r.fee} onInput={(e) => update(r.key, 'fee', e.currentTarget.value)} />
-              </label>
+              <FeeField
+                value={r.fee}
+                onChange={(v) => update(r.key, 'fee', v)}
+                badge={r.feeAuto && r.fee !== '' && <span class="label" title="スタジオの料金表（曜日・時間帯）から計算">自動</span>}
+              />
               <details class="section-gap-bottom">
                 <summary class="more-summary">
                   <Icon name="plus" size={16} />
@@ -384,7 +386,7 @@ export function RegisterPage({ draftId, recruit = false, date = null }: { draftI
                   </label>
                 </div>
                 <div class="pick-list">
-                  <CancelAtField date={r.date} studio={r.studio} value={r.cancelAt} onChange={(v) => update(r.key, 'cancelAt', v)} />
+                  <CancelAtField date={r.date} start={r.start} studio={r.studio} value={r.cancelAt} onChange={(v) => update(r.key, 'cancelAt', v)} />
                   <RemindAtField date={r.date} start={r.start} value={r.remindAt} onChange={(v) => update(r.key, 'remindAt', v)} />
                 </div>
                 <label class="field">
