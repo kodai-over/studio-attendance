@@ -3,7 +3,8 @@ import { durationLabel, endAfterStart, practiceCancelDeadline, roomInfo, yen, ty
 import { api } from '../api';
 import { CancelAtField, RemindAtField } from '../components/Timing';
 import { NumberField } from '../components/NumberField';
-import { NUMBER_RULES, numberErrorMessage, parseNumber, practiceNumberErrors } from '../components/numberLogic';
+import { NUMBER_RULES, parseNumber } from '@studio-attendance/shared';
+import { numberErrorMessage, practiceNumberErrors } from '../components/numberLogic';
 import { TimeField } from '../components/Pick';
 import { RoomSelect } from '../components/StudioRoom';
 import { openCalendar, prefersIcs, shareLink } from '../liff';

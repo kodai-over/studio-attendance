@@ -1,4 +1,5 @@
 import { addDays, isHolidayOrWeekend, isValidDate, jstDateTime, labelDate, minutes, normalizeTime } from './dates';
+import { NUMBER_ERROR, NUMBER_RULES, type NumberRule } from './numbers';
 import type {
   Attendance,
   CancelRule,
@@ -145,6 +146,8 @@ export function computeCancelDeadline(
   };
 }
 
+const DAY_MS = 24 * 60 * 60 * 1000;
+
 /** 'YYYY-MM-DD HH:mm' を日付と時刻に分ける。形が違えば null */
 export function splitDateTime(s: unknown): { date: string; time: string } | null {
   if (typeof s !== 'string') return null;
@@ -165,6 +168,22 @@ export function practiceCancelDeadline(
   return { ...own, formatted: `${labelDate(own.date)} ${own.time}`, isPast: diffMs <= 0, isSoon: diffMs > 0 && diffMs <= 24 * 60 * 60 * 1000 };
 }
 
+/** キャンセル期限前のお知らせを出す時刻（キャンセル期限の24時間前）。期限がなければ null */
+export function practiceWarningAt(p: Pick<Practice, 'date' | 'studio' | 'cancelAt'>, rules: CancelRule[]): Date | null {
+  const own = splitDateTime(p.cancelAt);
+  if (own) return new Date(jstDateTime(own.date, own.time).getTime() - DAY_MS);
+  const rule = findCancelRule(rules, p.studio);
+  return rule ? cancelWarningAt(p.date, rule) : null;
+}
+
+/** リマインドカードを送る時刻。手で決めた日時があればそれを、無ければ開始の24時間前 */
+export function practiceRemindAt(p: Pick<Practice, 'date' | 'start' | 'remindAt'>): Date {
+  const own = splitDateTime(p.remindAt);
+  return own ? jstDateTime(own.date, own.time) : new Date(jstDateTime(p.date, p.start).getTime() - DAY_MS);
+}
+
+export const REMIND_PAST = 'リマインドはこれからの日時にしてください';
+
 /** 手で決めたキャンセル期限・リマインドの日時の誤り。問題なければ null */
 export function timingError(p: Pick<Practice, 'date' | 'start' | 'cancelAt' | 'remindAt'>): string | null {
   const start = jstDateTime(p.date, p.start);
@@ -174,6 +193,18 @@ export function timingError(p: Pick<Practice, 'date' | 'start' | 'cancelAt' | 'r
     if (!at) return `${label}の日時を入力してください`;
     if (jstDateTime(at.date, at.time) >= start) return `${label}は開始時刻より前にしてください`;
   }
+  return null;
+}
+
+/** 保存する前の数値の誤り（画面と同じ範囲を、サーバーでも確かめる）。問題なければ null */
+export function practiceNumberError(p: Pick<Practice, 'fee' | 'max' | 'min' | 'feeOverride'>): string | null {
+  const bad = (n: number | null, rule: NumberRule) => n != null && !(Number.isInteger(n) && n >= rule.min && n <= rule.max);
+  if (bad(p.fee, NUMBER_RULES.fee)) return `スタジオ代が${NUMBER_ERROR}`;
+  if (bad(p.max, NUMBER_RULES.people)) return `上限人数が${NUMBER_ERROR}`;
+  if (bad(p.min, NUMBER_RULES.people)) return `最低人数が${NUMBER_ERROR}`;
+  if (p.min != null && p.max != null && p.min > p.max) return `最低人数が${NUMBER_ERROR}（上限人数より多い）`;
+  if (bad(p.feeOverride, NUMBER_RULES.perPerson)) return `1人あたりが${NUMBER_ERROR}`;
+  if (p.feeOverride != null && p.fee > 0 && p.feeOverride > p.fee) return `1人あたりが${NUMBER_ERROR}（スタジオ代より高い）`;
   return null;
 }
 

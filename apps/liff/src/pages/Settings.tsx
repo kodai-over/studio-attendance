@@ -1,5 +1,5 @@
 import { NumberField, NumberValueInput } from '../components/NumberField';
-import { NUMBER_ERROR, NUMBER_RULES, parseNumber } from '../components/numberLogic';
+import { NUMBER_ERROR, NUMBER_RULES, parseNumber } from '@studio-attendance/shared';
 import { useEffect, useState } from 'preact/hooks';
 import { DEFAULT_STUDIOS, isAdmin, yen, type ActAs, type CancelRule, type FeeDays, type FeeRule, type Member, type Role, type StudioDef } from '@studio-attendance/shared';
 import { api, setActAs } from '../api';

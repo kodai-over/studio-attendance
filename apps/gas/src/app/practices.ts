@@ -1,4 +1,8 @@
 import {
+  timingError,
+  REMIND_PAST,
+  practiceRemindAt,
+  practiceNumberError,
   canEditPractice,
   canExtendPractice,
   canRegister,
@@ -392,6 +396,11 @@ export function createPractices(ctx: Ctx, booker: Member, inputs: NewPracticeInp
       }
       return { input, r, item };
     });
+    // 1件でも誤りがあれば、何も登録しない
+    for (const p of practices.filter((x) => batch.has(x.id))) {
+      const wrong = practiceNumberError(p) ?? timingError(p) ?? (p.remindAt && practiceRemindAt(p) <= ctx.now() ? REMIND_PAST : null);
+      if (wrong) throw new UserError(`${wrong}（${labelDate(p.date)}）`);
+    }
     for (const { r, item } of plan) {
       if (item.kind === 'duplicate') {
         result.skipped.push(item.targetId!);

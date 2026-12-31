@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { NUMBER_RULES, numberErrorMessage, parseNumber, practiceNumberErrors } from '../src/components/numberLogic';
+import { NUMBER_RULES, parseNumber } from '@studio-attendance/shared';
+import { numberErrorMessage, practiceNumberErrors } from '../src/components/numberLogic';
 
 describe('数値の入力', () => {
   const fee = (t: string) => parseNumber(t, NUMBER_RULES.fee);

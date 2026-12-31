@@ -3,7 +3,8 @@ import { addDays, defaultFee, durationLabel, endAfterStart, labelDate, MAX_SCREE
 import { api } from '../api';
 import { CancelAtField, RemindAtField, shiftDateTime } from '../components/Timing';
 import { NumberField } from '../components/NumberField';
-import { NUMBER_RULES, numberErrorMessage, parseNumber, practiceNumberErrors } from '../components/numberLogic';
+import { NUMBER_RULES, parseNumber } from '@studio-attendance/shared';
+import { numberErrorMessage, practiceNumberErrors } from '../components/numberLogic';
 import { DateKey, PickField, TimeField } from '../components/Pick';
 import { RoomInfo, RoomSelect, StudioSelect } from '../components/StudioRoom';
 import { appBaseUrl, shareLink } from '../liff';

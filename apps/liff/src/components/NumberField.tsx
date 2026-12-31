@@ -1,6 +1,6 @@
 import type { ComponentChildren } from 'preact';
 import { useEffect, useState } from 'preact/hooks';
-import { NUMBER_ERROR, parseNumber, type NumberRule } from './numberLogic';
+import { NUMBER_ERROR, parseNumber, type NumberRule } from '@studio-attendance/shared';
 
 interface InputProps {
   rule: NumberRule;
