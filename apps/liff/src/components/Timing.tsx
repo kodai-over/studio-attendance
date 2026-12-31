@@ -1,5 +1,6 @@
-import { addDays, isValidDate, jstDateTime, labelDate, practiceCancelDeadline, splitDateTime } from '@studio-attendance/shared';
+import { addDays, isValidDate, jstDateTime, labelDate, practiceCancelDeadline, splitDateTime, toJstDate } from '@studio-attendance/shared';
 import { useApp } from '../ui';
+import { DateKey, PickField, SelectKey, useTimeKey } from './Pick';
 
 /** 'YYYY-MM-DD HH:mm' を、日付の変わった日数だけずらす。空ならそのまま */
 export function shiftDateTime(value: string, from: string, to: string): string {
@@ -9,47 +10,43 @@ export function shiftDateTime(value: string, from: string, to: string): string {
   return `${addDays(at.date, days)} ${at.time}`;
 }
 
-const HOURS = Array.from({ length: 24 }, (_, h) => `${String(h).padStart(2, '0')}:00`);
-
-/** 自動か日時を指定かを選ぶ欄。value は空なら自動。日付か時刻が空の間も「日時を指定」のまま残す（保存のときに知らせる） */
-function WhenField({ label, auto, initial, value, onChange, max, hourly = false, note }: {
+/** 自動か日時を指定かを選ぶ欄。value は空なら自動 */
+function WhenField({ label, auto, initial, value, onChange, min, max, hourly = false, note }: {
   label: string;
   auto: string;
   initial: string;
   value: string;
   onChange: (v: string) => void;
+  min?: string;
   max: string;
   hourly?: boolean;
   note?: string;
 }) {
   const [date = '', time = ''] = value.split(' ');
+  const clock = useTimeKey({ label: `${label}の時刻`, value: time, onChange: (t) => onChange(`${date} ${t}`), fallback: initial.split(' ')[1], hourly });
   return (
-    <div class="field when">
-      <span>{label}</span>
-      <select aria-label={label} value={value ? 'custom' : 'auto'} onChange={(e) => onChange(e.currentTarget.value === 'custom' ? initial : '')}>
+    <PickField
+      label={label}
+      below={
+        value && (
+          <>
+            <div class="pick-line">
+              <div class="pick-keys">
+                <DateKey label={`${label}の日付`} value={date} min={min} max={max || undefined} onChange={(d) => onChange(`${d} ${time}`)} />
+                {clock.key}
+              </div>
+            </div>
+            {clock.panel}
+            {note && <p class="note">{note}</p>}
+          </>
+        )
+      }
+    >
+      <SelectKey aria-label={label} value={value ? 'custom' : 'auto'} onChange={(e) => onChange(e.currentTarget.value === 'custom' ? initial : '')}>
         <option value="auto">自動（{auto}）</option>
         <option value="custom">日時を指定</option>
-      </select>
-      {value && (
-        <>
-          <div class="grid2">
-            <input type="date" aria-label={`${label}の日付`} max={max} value={date} onInput={(e) => onChange(`${e.currentTarget.value} ${time}`)} />
-            {hourly ? (
-              <select aria-label={`${label}の時刻`} value={time} onChange={(e) => onChange(`${date} ${e.currentTarget.value}`)}>
-                {HOURS.map((h) => (
-                  <option key={h} value={h}>
-                    {h}
-                  </option>
-                ))}
-              </select>
-            ) : (
-              <input type="time" aria-label={`${label}の時刻`} value={time} onInput={(e) => onChange(`${date} ${e.currentTarget.value}`)} />
-            )}
-          </div>
-          {note && <p class="note">{note}</p>}
-        </>
-      )}
-    </div>
+      </SelectKey>
+    </PickField>
   );
 }
 
@@ -71,6 +68,7 @@ export function RemindAtField({ date, start, value, onChange }: { date: string; 
       initial={`${before} ${start ? start.slice(0, 2) : '19'}:00`}
       value={value}
       onChange={onChange}
+      min={toJstDate(new Date())}
       max={date}
       hourly
       note="指定した時刻から1時間以内に、募集済のグループへ届きます"

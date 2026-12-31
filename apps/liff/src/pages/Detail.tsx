@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import { durationLabel, endAfterStart, practiceCancelDeadline, roomInfo, yen, type Answer, type AttendeeView, type PracticePatch, type PracticeView } from '@studio-attendance/shared';
 import { api } from '../api';
 import { CancelAtField, RemindAtField } from '../components/Timing';
+import { TimeField } from '../components/Pick';
 import { RoomSelect } from '../components/StudioRoom';
 import { openCalendar, prefersIcs, shareLink } from '../liff';
 import { Avatar, DeleteConfirmDialog, FRESH_MS, Icon, Pass, RsvpButtons, Spinner, Syncing, TopBar, go, shareData, useApp, useRunner } from '../ui';
@@ -475,26 +476,15 @@ export function EditForm({
           <Icon name="chevron" size={18} />
         </summary>
         <div class="menu-item">
-          <div class="grid2">
-            <label class="field">
-              <span>開始</span>
-              <input type="time" value={f.start} onInput={(e) => setF({ ...f, start: e.currentTarget.value, end: endAfterStart(e.currentTarget.value, f.end) })} />
-            </label>
-            <label class="field">
-              <span>終了</span>
-              <input type="time" value={f.end} onInput={set('end')} />
-            </label>
+          <div class="pick-list">
+            <TimeField label="開始" value={f.start} fallback="19:00" onChange={(start) => setF((c) => ({ ...c, start, end: endAfterStart(start, c.end) }))} />
+            <TimeField label="終了" value={f.end} fallback="21:00" onChange={(end) => setF((c) => ({ ...c, end }))} />
+            <RoomSelect studios={me.settings.studios} studio={p.studio} value={f.room} onChange={(room) => setF({ ...f, room })} />
           </div>
-          <div class="grid2">
-            <div class="field">
-              <span>部屋</span>
-              <RoomSelect studios={me.settings.studios} studio={p.studio} value={f.room} onChange={(room) => setF({ ...f, room })} />
-            </div>
-            <label class="field">
-              <span>スタジオ代 ¥</span>
-              <input type="number" inputMode="numeric" value={f.fee} onInput={set('fee')} />
-            </label>
-          </div>
+          <label class="field">
+            <span>スタジオ代 ¥</span>
+            <input type="number" inputMode="numeric" value={f.fee} onInput={set('fee')} />
+          </label>
           <div class="grid3">
             <label class="field">
               <span>上限人数</span>
@@ -509,8 +499,10 @@ export function EditForm({
               <input type="number" inputMode="numeric" placeholder="自動" value={f.feeOverride} onInput={set('feeOverride')} />
             </label>
           </div>
-          <CancelAtField date={p.date} studio={p.studio} value={f.cancelAt} onChange={(cancelAt) => setF({ ...f, cancelAt })} />
-          <RemindAtField date={p.date} start={f.start} value={f.remindAt} onChange={(remindAt) => setF({ ...f, remindAt })} />
+          <div class="pick-list">
+            <CancelAtField date={p.date} studio={p.studio} value={f.cancelAt} onChange={(cancelAt) => setF((c) => ({ ...c, cancelAt }))} />
+            <RemindAtField date={p.date} start={f.start} value={f.remindAt} onChange={(remindAt) => setF((c) => ({ ...c, remindAt }))} />
+          </div>
           <label class="field">
             <span>メモ</span>
             <textarea rows={3} value={f.memo} onInput={set('memo')} />

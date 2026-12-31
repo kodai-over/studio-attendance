@@ -2,6 +2,7 @@ import { useEffect, useState } from 'preact/hooks';
 import { addDays, defaultFee, durationLabel, endAfterStart, labelDate, MAX_SCREENSHOTS, skippedNote, timingError, toJstDate, type DraftItemKind, type NewPracticeInput, type Reservation } from '@studio-attendance/shared';
 import { api } from '../api';
 import { CancelAtField, RemindAtField, shiftDateTime } from '../components/Timing';
+import { DateKey, PickField, TimeField } from '../components/Pick';
 import { RoomInfo, RoomSelect, StudioSelect } from '../components/StudioRoom';
 import { appBaseUrl, shareLink } from '../liff';
 import { buildSummaryAnswerShareData, filterAvailableGroups, initialRegisterDate } from './recruitLogic';
@@ -344,32 +345,19 @@ export function RegisterPage({ draftId, recruit = false, date = null }: { draftI
                 )}
               </div>
               <div class="draft-pair">
-                <label class="field">
-                  <span>日付</span>
-                  <input type="date" value={r.date} onInput={(e) => update(r.key, 'date', e.currentTarget.value)} />
-                </label>
-                <div class="grid2">
-                  <label class="field">
-                    <span>開始</span>
-                    <input type="time" value={r.start} onInput={(e) => update(r.key, 'start', e.currentTarget.value)} />
-                  </label>
-                  <label class="field">
-                    <span>終了</span>
-                    <input type="time" value={r.end} onInput={(e) => update(r.key, 'end', e.currentTarget.value)} />
-                  </label>
+                <div class="pick-list">
+                  <PickField label="日付">
+                    <DateKey label="日付" value={r.date} onChange={(v) => update(r.key, 'date', v)} />
+                  </PickField>
+                  <TimeField label="開始" value={r.start} fallback="19:00" onChange={(v) => update(r.key, 'start', v)} />
+                  <TimeField label="終了" value={r.end} fallback="21:00" onChange={(v) => update(r.key, 'end', v)} />
                 </div>
-              </div>
-              <div class="draft-pair">
-                <div class="field">
-                  <span>スタジオ</span>
+                <div class="pick-list">
                   <StudioSelect
                     studios={me.settings.studios}
                     value={r.studio}
                     onChange={(v) => setRows((rs) => rs.map((x) => (x.key === r.key ? autoFee({ ...x, studio: v, room: v === x.studio ? x.room : '', kind: x.kind === 'incomplete' ? 'incomplete' : undefined, parts: undefined }) : x)))}
                   />
-                </div>
-                <div class="field">
-                  <span>部屋</span>
                   <RoomSelect key={r.studio} studios={me.settings.studios} studio={r.studio} value={r.room} onChange={(v) => update(r.key, 'room', v)} />
                 </div>
               </div>
@@ -395,8 +383,10 @@ export function RegisterPage({ draftId, recruit = false, date = null }: { draftI
                     <input type="number" inputMode="numeric" placeholder={`標準 ${me.settings.minDefault}人`} value={r.min} onInput={(e) => update(r.key, 'min', e.currentTarget.value)} />
                   </label>
                 </div>
-                <CancelAtField date={r.date} studio={r.studio} value={r.cancelAt} onChange={(v) => update(r.key, 'cancelAt', v)} />
-                <RemindAtField date={r.date} start={r.start} value={r.remindAt} onChange={(v) => update(r.key, 'remindAt', v)} />
+                <div class="pick-list">
+                  <CancelAtField date={r.date} studio={r.studio} value={r.cancelAt} onChange={(v) => update(r.key, 'cancelAt', v)} />
+                  <RemindAtField date={r.date} start={r.start} value={r.remindAt} onChange={(v) => update(r.key, 'remindAt', v)} />
+                </div>
                 <label class="field">
                   <span>メモ</span>
                   <input type="text" placeholder="例：ショーケースの通し" value={r.memo} onInput={(e) => update(r.key, 'memo', e.currentTarget.value)} />
