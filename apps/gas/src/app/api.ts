@@ -446,21 +446,23 @@ const handlers: { [A in ApiAction]: Handler<A> } = {
       if (patch.max !== undefined) next.max = positiveOrNull(patch.max);
       if (patch.min !== undefined) next.min = positiveOrNull(patch.min);
       if (patch.feeOverride !== undefined) next.feeOverride = positiveOrNull(patch.feeOverride);
-      const badNumber = practiceNumberError(next);
+      // 決まりができる前の値やシートで直した値が範囲の外でも、触っていなければ、ほかの項目の編集は止めない
+      const changed = (...keys: (keyof Practice)[]) => keys.some((k) => (next[k] ?? null) !== (p[k] ?? null));
+      const badNumber = changed('fee', 'max', 'min', 'feeOverride') ? practiceNumberError(next) : null;
       if (badNumber) fail(badNumber);
       if (patch.memo !== undefined) next.memo = String(patch.memo).slice(0, 1000);
       if (patch.cancelAt !== undefined) next.cancelAt = patch.cancelAt || null;
       if (patch.remindAt !== undefined) next.remindAt = patch.remindAt || null;
-      const wrong = timingError(next);
+      const wrong = changed('start', 'cancelAt', 'remindAt') ? timingError(next) : null;
       if (wrong) fail(wrong);
       const now = ctx.now();
-      if ((next.remindAt ?? null) !== (p.remindAt ?? null)) {
+      if (changed('remindAt')) {
         const at = practiceRemindAt(next);
         if (next.remindAt && at <= now) fail(REMIND_PAST);
         // 送ったあとでこれからの日時に変えたら、もう一度送る
         if (at > now) next.reminded = false;
       }
-      if ((next.cancelAt ?? null) !== (p.cancelAt ?? null)) {
+      if (changed('cancelAt')) {
         const at = practiceWarningAt(next, ctx.store.settings().cancelRules);
         if (at && at > now) next.warned = false;
       }

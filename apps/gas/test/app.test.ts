@@ -925,6 +925,14 @@ describe('キャンセル期限とリマインドを予約情報ごとに決め�
     expect(t.store.p[0].cancelAt).toBeNull();
   });
 
+  it('もとの値が範囲の外の予約情報も、数値に触らない編集は保存でき、値は変わらない', () => {
+    const t = create();
+    Object.assign(t.store.p[0], { min: 5, max: 3, feeOverride: 9000, remindAt: '2026-10-22 08:00' });
+    edit(t, { memo: '持ち物', end: '21:30' });
+    expect(t.store.p[0]).toMatchObject({ memo: '持ち物', end: '21:30', min: 5, max: 3, feeOverride: 9000 });
+    expect(() => edit(t, { max: 4 })).toThrow('最低人数が不正な値です');
+  });
+
   it('シートの行にして読み戻せる。手で書き直した日時も読み、読めないものは自動にする', () => {
     const t = create({ cancelAt: '2026-10-19 12:00', remindAt: '2026-10-21 08:00' });
     const row = practiceToRow(t.store.p[0]);

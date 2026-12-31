@@ -455,7 +455,7 @@ export function EditForm({
   const { me } = useApp();
   const p = v.practice;
   const [confirming, setConfirming] = useState(false);
-  const [f, setF] = useState({
+  const initial = {
     start: p.start,
     end: p.end,
     room: p.room,
@@ -466,9 +466,16 @@ export function EditForm({
     memo: p.memo,
     cancelAt: p.cancelAt ?? '',
     remindAt: p.remindAt ?? '',
-  });
+  };
+  const [f, setF] = useState(initial);
   const set = (k: keyof typeof f) => (e: Event) => setF({ ...f, [k]: (e.currentTarget as HTMLInputElement).value });
   const wrong = practiceNumberErrors(f);
+  // 数値を触っていなければ、もとの値が範囲の外でも保存を止めず、その値のまま残す
+  const numbersChanged = (['fee', 'max', 'min', 'feeOverride'] as const).some((k) => f[k] !== initial[k]);
+  const numbers = (): PracticePatch =>
+    numbersChanged
+      ? { fee: parseNumber(f.fee, NUMBER_RULES.fee) ?? 0, max: parseNumber(f.max, NUMBER_RULES.people) ?? null, min: parseNumber(f.min, NUMBER_RULES.people) ?? null, feeOverride: parseNumber(f.feeOverride, NUMBER_RULES.perPerson) ?? null }
+      : {};
 
   return (
     <>
@@ -500,9 +507,9 @@ export function EditForm({
           </label>
           <button
             class="btn primary block"
-            disabled={busy || numberErrorMessage(wrong) != null}
+            disabled={busy || (numbersChanged && numberErrorMessage(wrong) != null)}
             onClick={() =>
-              onSave({ start: f.start, end: f.end, room: f.room, fee: parseNumber(f.fee, NUMBER_RULES.fee) ?? 0, max: parseNumber(f.max, NUMBER_RULES.people) ?? null, min: parseNumber(f.min, NUMBER_RULES.people) ?? null, feeOverride: parseNumber(f.feeOverride, NUMBER_RULES.perPerson) ?? null, memo: f.memo, cancelAt: f.cancelAt || null, remindAt: f.remindAt || null })
+              onSave({ start: f.start, end: f.end, room: f.room, ...numbers(), memo: f.memo, cancelAt: f.cancelAt || null, remindAt: f.remindAt || null })
             }
           >
             保存
