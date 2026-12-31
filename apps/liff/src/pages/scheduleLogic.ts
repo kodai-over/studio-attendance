@@ -1,5 +1,5 @@
-/** 予定画面の表示に使う計算（回答の進み具合・利用時間・最低人数までの残り） */
-import { isActive, isRsvpTarget, minutes, type MeView, type PracticeView } from '@studio-attendance/shared';
+/** 予定画面の表示に使う計算（回答の進み具合・最低人数までの残り） */
+import { isActive, isRsvpTarget, type MeView, type PracticeView } from '@studio-attendance/shared';
 import { needsAnswer } from './answerLogic';
 
 export interface AnswerProgress {
@@ -24,22 +24,11 @@ export function getAnswerProgress(
   return { total, answered, percent: answered < total ? Math.min(rounded, 99) : rounded };
 }
 
-/** 開始から終了までの長さ（例: 2時間、1時間30分、45分） */
-export function durationLabel(start: string, end: string): string {
-  const total = minutes(end) - minutes(start);
-  if (!(total > 0)) return '';
-  const h = Math.floor(total / 60);
-  const m = total % 60;
-  return `${h > 0 ? `${h}時間` : ''}${m > 0 ? `${m}分` : ''}`;
-}
-
-/** 最低人数に届いていないときだけ、最低人数と残りの人数を返す（カレンダーの点と同じ基準） */
+/** 最低人数まであと何人か。届いている・中止・設定が未取得のときは 0（カレンダーの点と同じ基準） */
 export function getMinShortage(
   v: Pick<PracticeView, 'practice' | 'goingCount'>,
   settings: { minDefault: number } | null | undefined,
-): { min: number; rest: number } | null {
-  if (!settings || !isActive(v.practice)) return null;
-  const min = v.practice.min ?? settings.minDefault;
-  const rest = min - v.goingCount;
-  return rest > 0 ? { min, rest } : null;
+): number {
+  if (!settings || !isActive(v.practice)) return 0;
+  return Math.max(0, (v.practice.min ?? settings.minDefault) - v.goingCount);
 }

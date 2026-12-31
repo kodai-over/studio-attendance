@@ -1,6 +1,6 @@
 import type { ComponentChildren } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { isMinePractice, isRsvpTarget, labelDate, toJstDate, toJstTime, type Answer, type PracticeView } from '@studio-attendance/shared';
+import { durationLabel, isMinePractice, isRsvpTarget, labelDate, toJstDate, toJstTime, type Answer, type PracticeView } from '@studio-attendance/shared';
 import { api } from '../api';
 import { CancelDeadlineBadge, FRESH_MS, Fee, Icon, ProgressRing, RsvpButtons, Spinner, StatusBadge, Stub, Syncing, Tabs, TopBar, go, place, setNavigationGuard, useApp, useRunner } from '../ui';
 import {
@@ -37,7 +37,7 @@ import {
   markReleaseNotesRead,
   syncPracticeNotices,
 } from './homeLogic';
-import { durationLabel, getAnswerProgress, getMinShortage, type AnswerProgress } from './scheduleLogic';
+import { getAnswerProgress, getMinShortage, type AnswerProgress } from './scheduleLogic';
 
 type Tab = 'all' | 'mine' | 'unanswered' | 'notGoing';
 const TAB_KEY = 'pb:tab';
@@ -666,7 +666,7 @@ function NoticeSheet({
                           <Icon
                             name={
                               n.kind === 'todo'
-                                ? 'check'
+                                ? 'ticket'
                                 : n.kind === 'practice_canceled'
                                 ? 'x'
                                 : n.kind === 'practice_changed'
@@ -751,6 +751,7 @@ export function PracticeCard({
   onClear,
   onOpen,
   footer,
+  detail,
   busy,
   highlighted,
 }: {
@@ -759,8 +760,10 @@ export function PracticeCard({
   onClear?: () => void;
   /** チケット本体タップ時の挙動を上書き（省略時は詳細画面 `/p/:id` へ遷移） */
   onOpen?: () => void;
-  /** チケット下部に展開表示するコンテンツ（フォーカス回答画面のアコーディオン等） */
+  /** チケットの一番下に置く操作（回答画面の「参加者・メモを見る」） */
   footer?: ComponentChildren;
+  /** 開いたときに、その操作の上に出す中身 */
+  detail?: ComponentChildren;
   busy?: boolean;
   highlighted?: boolean;
 }) {
@@ -800,19 +803,13 @@ export function PracticeCard({
           </span>
           <Fee v={v} />
         </div>
-        {shortage && (
-          <div class="min-meter">
-            <span class="pips" aria-hidden="true">
-              {Array.from({ length: shortage.min }, (_, i) => (
-                <i key={i} class={i < v.goingCount ? 'on' : undefined} />
-              ))}
-            </span>
-            <span>最低人数まであと{shortage.rest}人</span>
-          </div>
+        {shortage > 0 && (
+          <div class="min-short">最低人数まであと{shortage}人</div>
         )}
         <TicketSub booker={v.bookerName} date={p.date} studio={p.studio} />
       </button>
       {onAnswer && <RsvpButtons value={v.myAnswer} status={p.status} busy={busy} onAnswer={onAnswer} onClear={onClear} onBlocked={handleBlocked} />}
+      {detail}
       {footer}
     </article>
   );

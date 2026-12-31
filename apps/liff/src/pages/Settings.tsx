@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'preact/hooks';
-import { DEFAULT_STUDIOS, isAdmin, type ActAs, type CancelRule, type FeeDays, type FeeRule, type Member, type Role, type StudioDef } from '@studio-attendance/shared';
+import { DEFAULT_STUDIOS, isAdmin, yen, type ActAs, type CancelRule, type FeeDays, type FeeRule, type Member, type Role, type StudioDef } from '@studio-attendance/shared';
 import { api, setActAs } from '../api';
 import { getProfile, logoutApp, type UserProfile } from '../liff';
 import { Avatar, Icon, Spinner, Tabs, TopBar, go, useApp, useRunner } from '../ui';
@@ -106,7 +106,7 @@ export function SettingsPage() {
 
       <section class="profile">
         {profile?.pictureUrl ? (
-          <img class="profile-avatar" src={profile.pictureUrl} alt="" />
+          <img class="profile-avatar" src={profile.pictureUrl} alt="" onError={() => setProfile(null)} />
         ) : (
           <div class="profile-avatar" aria-hidden="true">
             {[...me.member.name.trim()][0] ?? '?'}
@@ -153,8 +153,6 @@ export function SettingsPage() {
         )}
       </section>
 
-      {isBoss && me.canSwitch && <ActAsSwitch />}
-
       {myGroups.length > 0 && (
         <section class="section">
           <div class="sec-head">普段の送り先</div>
@@ -200,16 +198,6 @@ export function SettingsPage() {
               <div class="menu-item notify-time-item">
                 <div class="notify-time-head">
                   <span class="notify-time-label">通知時刻</span>
-                  <button
-                    type="button"
-                    class="time-pill"
-                    disabled={busy}
-                    aria-expanded={pickerOpen}
-                    onClick={() => setPickerOpen(!pickerOpen)}
-                  >
-                    <Icon name="clock" size={15} />
-                    <span>{summaryTime}</span>
-                  </button>
                 </div>
                 <div class="chips">
                   {summaryPresets.map((t) => (
@@ -228,10 +216,11 @@ export function SettingsPage() {
                     type="button"
                     class="chip"
                     aria-pressed={pickerOpen || !summaryPresets.includes(summaryTime)}
+                    aria-expanded={pickerOpen}
                     disabled={busy}
                     onClick={() => setPickerOpen(!pickerOpen)}
                   >
-                    他の時刻
+                    {summaryPresets.includes(summaryTime) ? '他の時刻' : `他の時刻（${summaryTime}）`}
                   </button>
                 </div>
                 {pickerOpen && (
@@ -294,6 +283,8 @@ export function SettingsPage() {
         </li>
       </ul>
 
+      {isBoss && me.canSwitch && <ActAsSwitch />}
+
       <ul class="menu section">
         <li>
           <button class="menu-row danger" onClick={() => confirm('ログアウトしますか？') && logoutApp()}>
@@ -315,6 +306,8 @@ export function AdminPage() {
   const [run, busy] = useRunner();
   const [studios, setStudios] = useState<StudioDef[]>(me.settings.studios);
   const [fees, setFees] = useState<FeeRule[]>(me.settings.fees);
+  // 料金表の見出し（スタジオ名）。入力の途中で行が別の見出しへ動かないよう、読み込み・保存したときの名前で分ける
+  const [feeHeads, setFeeHeads] = useState<string[]>(() => me.settings.fees.map((f) => f.studio));
   const setFee = (i: number, patch: Partial<FeeRule>) => setFees(fees.map((x, j) => (j === i ? { ...x, ...patch } : x)));
   const [rules, setRules] = useState<CancelRule[]>(me.settings.cancelRules);
   const [minDefault, setMinDefault] = useState(String(me.settings.minDefault));
@@ -347,9 +340,12 @@ export function AdminPage() {
       setMe({ ...me, settings });
       setStudios(settings.studios);
       setFees(settings.fees);
+      setFeeHeads(settings.fees.map((f) => f.studio));
       setRules(settings.cancelRules);
     }
   };
+
+  const groupNamesOf = (ids: string[]) => me.groups.filter((g) => ids.includes(g.id)).map((g) => g.name).join('、');
 
   const tabs = [
     { key: 'members' as const, label: 'メンバー', count: members?.length },
@@ -394,70 +390,76 @@ export function AdminPage() {
           {members == null ? (
             <Spinner />
           ) : (
-            <div class="card-grid">
+            <ul class="menu">
               {members.map((m) => (
-                <section class="card" key={m.userId}>
-                  <div class="row">
-                    <Avatar name={m.name} />
-                    <strong class="grow ellipsis">{m.name}</strong>
-                    <select
-                      class="auto"
-                      value={m.role}
-                      disabled={busy}
-                      onChange={(e) => saveMember(m.userId, { role: e.currentTarget.value as Role })}
-                    >
-                      <option>一般</option>
-                      <option>予約者</option>
-                      <option>管理者</option>
-                    </select>
-                  </div>
+                <li key={m.userId}>
+                  <details>
+                    <summary class="menu-row">
+                      <Avatar name={m.name} />
+                      <span class="grow">
+                        <span class="row-title">{m.name}</span>
+                        <span class="row-sub">{groupNamesOf(m.groups) || '所属グループなし'}</span>
+                      </span>
+                      <span class="val">{m.role}</span>
+                      <Icon name="chevron" size={18} />
+                    </summary>
+                    <div class="menu-item">
+                      <label class="field">
+                        <span>権限</span>
+                        <select value={m.role} disabled={busy} onChange={(e) => saveMember(m.userId, { role: e.currentTarget.value as Role })}>
+                          <option>一般</option>
+                          <option>予約者</option>
+                          <option>管理者</option>
+                        </select>
+                      </label>
+                      {me.groups.length > 0 && (
+                        <>
+                          <div class="field-label">所属（発言や予約情報を開くと自動で付きます）</div>
+                          <div class="chips">
+                            {me.groups.map((g) => (
+                              <label key={g.id} class="chip">
+                                <input
+                                  type="checkbox"
+                                  checked={m.groups.includes(g.id)}
+                                  disabled={busy}
+                                  onChange={(e) =>
+                                    saveMember(m.userId, {
+                                      groups: e.currentTarget.checked ? [...m.groups, g.id] : m.groups.filter((x) => x !== g.id),
+                                    })
+                                  }
+                                />
+                                <span>{g.name}</span>
+                              </label>
+                            ))}
+                          </div>
 
-                  {me.groups.length > 0 && (
-                    <div>
-                      <div class="field-label">所属（発言や予約情報を開くと自動で付きます）</div>
-                      <div class="chips">
-                        {me.groups.map((g) => (
-                          <label key={g.id} class="chip">
-                            <input
-                              type="checkbox"
-                              checked={m.groups.includes(g.id)}
-                              disabled={busy}
-                              onChange={(e) =>
-                                saveMember(m.userId, {
-                                  groups: e.currentTarget.checked ? [...m.groups, g.id] : m.groups.filter((x) => x !== g.id),
-                                })
-                              }
-                            />
-                            <span>{g.name}</span>
-                          </label>
-                        ))}
-                      </div>
-
-                      <div class="field-label">普段の送り先</div>
-                      <div class="chips">
-                        {me.groups.map((g) => (
-                          <label key={g.id} class="chip">
-                            <input
-                              type="checkbox"
-                              checked={m.defaultGroups.includes(g.id)}
-                              disabled={busy}
-                              onChange={(e) =>
-                                saveMember(m.userId, {
-                                  defaultGroups: e.currentTarget.checked
-                                    ? [...m.defaultGroups, g.id]
-                                    : m.defaultGroups.filter((x) => x !== g.id),
-                                })
-                              }
-                            />
-                            <span>{g.name}</span>
-                          </label>
-                        ))}
-                      </div>
+                          <div class="field-label">普段の送り先</div>
+                          <div class="chips">
+                            {me.groups.map((g) => (
+                              <label key={g.id} class="chip">
+                                <input
+                                  type="checkbox"
+                                  checked={m.defaultGroups.includes(g.id)}
+                                  disabled={busy}
+                                  onChange={(e) =>
+                                    saveMember(m.userId, {
+                                      defaultGroups: e.currentTarget.checked
+                                        ? [...m.defaultGroups, g.id]
+                                        : m.defaultGroups.filter((x) => x !== g.id),
+                                    })
+                                  }
+                                />
+                                <span>{g.name}</span>
+                              </label>
+                            ))}
+                          </div>
+                        </>
+                      )}
                     </div>
-                  )}
-                </section>
+                  </details>
+                </li>
               ))}
-            </div>
+            </ul>
           )}
         </div>
       )}
@@ -475,47 +477,86 @@ export function AdminPage() {
         <div>
           <div class="sec-head">スタジオ代の料金表（30分あたり）</div>
           <p class="note">予約登録のときにスタジオ代を計算します。部屋が空欄なら全部屋、時間が空欄なら終日に使います</p>
-          <div class="card-grid">
-            {fees.map((f, i) => (
-              <section class="card" key={i}>
-                <div class="grid3">
-                  <input type="text" placeholder="スタジオ" value={f.studio} onInput={(e) => setFee(i, { studio: e.currentTarget.value })} />
-                  <input type="text" placeholder="部屋" value={f.room} onInput={(e) => setFee(i, { room: e.currentTarget.value })} />
-                  <select value={f.days ?? ''} onChange={(e) => setFee(i, { days: e.currentTarget.value as FeeDays })}>
-                    <option value="">毎日</option>
-                    <option value="平日">平日</option>
-                    <option value="土日祝">土日祝</option>
-                  </select>
-                </div>
-                <div class="grid3">
-                  <input
-                    type="text"
-                    inputMode="numeric"
-                    placeholder="開始 17:00"
-                    value={f.from ?? ''}
-                    onInput={(e) => setFee(i, { from: e.currentTarget.value })}
-                  />
-                  <input
-                    type="text"
-                    inputMode="numeric"
-                    placeholder="終了 23:30"
-                    value={f.to ?? ''}
-                    onInput={(e) => setFee(i, { to: e.currentTarget.value })}
-                  />
-                  <input
-                    type="number"
-                    placeholder="円/30分"
-                    value={f.fee}
-                    onInput={(e) => setFee(i, { fee: Number(e.currentTarget.value) })}
-                  />
-                </div>
-                <button class="btn small danger section-gap" onClick={() => setFees(fees.filter((_, j) => j !== i))}>
-                  このルールを削除
-                </button>
-              </section>
+          <ul class="menu">
+            {[...new Set(feeHeads)].map((head) => (
+              <li key={head}>
+                <details open={head === ''}>
+                  <summary class="menu-row">
+                    <span class="grow">{head || '新しい料金ルール'}</span>
+                    <span class="val">{feeHeads.filter((h) => h === head).length}件</span>
+                    <Icon name="chevron" size={18} />
+                  </summary>
+                  <div class="fee-rules">
+                    {fees.map((f, i) =>
+                      feeHeads[i] !== head ? null : (
+                        <details key={i} open={head === ''}>
+                          <summary class="menu-row">
+                            <span class="grow">
+                              <span class="row-title">{f.room || '全部屋'}</span>
+                              <span class="row-sub">
+                                {f.days || '毎日'} {f.from && f.to ? `${f.from}–${f.to}` : '終日'}
+                              </span>
+                            </span>
+                            <span class="fee">{yen(f.fee)}</span>
+                            <Icon name="chevron" size={16} />
+                          </summary>
+                          <div class="menu-item">
+                            <div class="grid2">
+                              <label class="field">
+                                <span>スタジオ</span>
+                                <input type="text" value={f.studio} onInput={(e) => setFee(i, { studio: e.currentTarget.value })} />
+                              </label>
+                              <label class="field">
+                                <span>部屋</span>
+                                <input type="text" placeholder="全部屋" value={f.room} onInput={(e) => setFee(i, { room: e.currentTarget.value })} />
+                              </label>
+                              <label class="field">
+                                <span>曜日</span>
+                                <select value={f.days ?? ''} onChange={(e) => setFee(i, { days: e.currentTarget.value as FeeDays })}>
+                                  <option value="">毎日</option>
+                                  <option value="平日">平日</option>
+                                  <option value="土日祝">土日祝</option>
+                                </select>
+                              </label>
+                              <label class="field">
+                                <span>30分あたり ¥</span>
+                                <input type="number" inputMode="numeric" value={f.fee} onInput={(e) => setFee(i, { fee: Number(e.currentTarget.value) })} />
+                              </label>
+                              <label class="field">
+                                <span>開始</span>
+                                <input type="text" inputMode="numeric" placeholder="例：17:00" value={f.from ?? ''} onInput={(e) => setFee(i, { from: e.currentTarget.value })} />
+                              </label>
+                              <label class="field">
+                                <span>終了</span>
+                                <input type="text" inputMode="numeric" placeholder="例：23:30" value={f.to ?? ''} onInput={(e) => setFee(i, { to: e.currentTarget.value })} />
+                              </label>
+                            </div>
+                            <button
+                              type="button"
+                              class="btn danger block"
+                              onClick={() => {
+                                setFees(fees.filter((_, j) => j !== i));
+                                setFeeHeads(feeHeads.filter((_, j) => j !== i));
+                              }}
+                            >
+                              このルールを削除
+                            </button>
+                          </div>
+                        </details>
+                      ),
+                    )}
+                  </div>
+                </details>
+              </li>
             ))}
-          </div>
-          <button class="btn plain section-gap" onClick={() => setFees([...fees, { studio: '', room: '', days: '', from: '', to: '', fee: 0 }])}>
+          </ul>
+          <button
+            class="btn plain section-gap"
+            onClick={() => {
+              setFees([...fees, { studio: '', room: '', days: '', from: '', to: '', fee: 0 }]);
+              setFeeHeads([...feeHeads, '']);
+            }}
+          >
             <Icon name="plus" size={18} />
             料金ルールを追加
           </button>
@@ -523,22 +564,30 @@ export function AdminPage() {
           <div class="sec-head">キャンセル期限前のお知らせ</div>
           <p class="note">スタジオごとの無料キャンセル期限です。最低人数に届かないとき、期限の24時間前に予約者へお知らせが届きます</p>
           <section class="card">
+            <div class="grid3 rule-cols grid-labels" aria-hidden="true">
+              <span>スタジオ</span>
+              <span>何日前</span>
+              <span>時刻</span>
+            </div>
             {rules.map((r, i) => (
-              <div class="grid3" key={i}>
+              <div class="grid3 rule-cols" key={i}>
                 <input
                   type="text"
                   placeholder="スタジオ名"
+                  aria-label="スタジオ"
                   value={r.studio}
                   onInput={(e) => setRules(rules.map((x, j) => (j === i ? { ...x, studio: e.currentTarget.value } : x)))}
                 />
                 <input
                   type="number"
                   placeholder="日前"
+                  aria-label="何日前"
                   value={r.daysBefore}
                   onInput={(e) => setRules(rules.map((x, j) => (j === i ? { ...x, daysBefore: Number(e.currentTarget.value) } : x)))}
                 />
                 <input
                   type="time"
+                  aria-label="時刻"
                   value={r.time}
                   onInput={(e) => setRules(rules.map((x, j) => (j === i ? { ...x, time: e.currentTarget.value } : x)))}
                 />
@@ -586,27 +635,18 @@ function StudioEditor({ studios, onChange }: { studios: StudioDef[]; onChange: (
             <details>
               <summary class="menu-row">
                 <span class="grow">{s.name || '新しいスタジオ'}</span>
-                <button
-                  type="button"
-                  class="btn small plain danger"
-                  onClick={(e) => {
-                    e.preventDefault();
-                    if (confirm(`${s.name}を削除しますか？`)) onChange(studios.filter((_, j) => j !== i));
-                  }}
-                >
-                  削除
-                </button>
+                <span class="val">{s.rooms.length}部屋</span>
+                <Icon name="chevron" size={18} />
               </summary>
               <div class="menu-item">
-                <input
+                <label class="field">
+                  <span>スタジオ名</span>
+                  <input type="text" value={s.name} onInput={(e) => setStudio(i, { name: e.currentTarget.value })} />
+                </label>
+                <label class="field">
+                  <span>表記ゆれ（カンマ区切り）</span>
+                  <input
                   type="text"
-                  placeholder="スタジオ名"
-                  value={s.name}
-                  onInput={(e) => setStudio(i, { name: e.currentTarget.value })}
-                />
-                <input
-                  type="text"
-                  placeholder="表記ゆれ（カンマ区切り）"
                   value={s.aliases.join(', ')}
                   onInput={(e) =>
                     setStudio(i, {
@@ -616,7 +656,8 @@ function StudioEditor({ studios, onChange }: { studios: StudioDef[]; onChange: (
                         .filter(Boolean),
                     })
                   }
-                />
+                  />
+                </label>
                 <div class="field-label">部屋</div>
                 {s.rooms.map((r, ri) => (
                   <div class="row section-gap-sm" key={ri}>
@@ -666,12 +707,21 @@ function StudioEditor({ studios, onChange }: { studios: StudioDef[]; onChange: (
                   <Icon name="plus" size={18} />
                   部屋を追加
                 </button>
+                <button
+                  type="button"
+                  class="btn danger block section-gap"
+                  onClick={() => {
+                    if (confirm(`${s.name}を削除しますか？`)) onChange(studios.filter((_, j) => j !== i));
+                  }}
+                >
+                  このスタジオを削除
+                </button>
               </div>
             </details>
           </li>
         ))}
       </ul>
-      <div class="row section-gap">
+      <div class="row spread section-gap">
         <button class="btn plain" onClick={() => onChange([...studios, { name: '', aliases: [], rooms: [] }])}>
           <Icon name="plus" size={18} />
           スタジオを追加

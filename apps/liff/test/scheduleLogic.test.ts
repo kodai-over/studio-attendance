@@ -1,6 +1,6 @@
-import type { Practice, PracticeView } from '@studio-attendance/shared';
+import { durationLabel, type Practice, type PracticeView } from '@studio-attendance/shared';
 import { describe, expect, it } from 'vitest';
-import { durationLabel, getAnswerProgress, getMinShortage } from '../src/pages/scheduleLogic';
+import { getAnswerProgress, getMinShortage } from '../src/pages/scheduleLogic';
 
 const me = { member: { userId: 'U1', name: 'A', role: '一般', groups: ['G1'], defaultGroups: [] } } as unknown as Parameters<typeof getAnswerProgress>[1];
 const view = (over: Partial<PracticeView> = {}, p: Partial<Practice> = {}) =>
@@ -40,10 +40,10 @@ describe('予定画面の計算', () => {
 
   it('最低人数に届いていないときだけ残りを返す', () => {
     const s = { minDefault: 3 };
-    expect(getMinShortage(view({ goingCount: 1 }), s)).toEqual({ min: 3, rest: 2 });
-    expect(getMinShortage(view({ goingCount: 2 }, { min: 5 }), s)).toEqual({ min: 5, rest: 3 });
-    expect(getMinShortage(view({ goingCount: 3 }), s)).toBeNull();
-    expect(getMinShortage(view({}, { status: '中止' }), s)).toBeNull();
-    expect(getMinShortage(view(), null)).toBeNull();
+    expect(getMinShortage(view({ goingCount: 1 }), s)).toBe(2);
+    expect(getMinShortage(view({ goingCount: 2 }, { min: 5 }), s)).toBe(3);
+    expect(getMinShortage(view({ goingCount: 3 }), s)).toBe(0);
+    expect(getMinShortage(view({}, { status: '中止' }), s)).toBe(0);
+    expect(getMinShortage(view(), null)).toBe(0);
   });
 });

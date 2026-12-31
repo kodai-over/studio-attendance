@@ -1,6 +1,6 @@
 import type { ComponentChildren } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { isAdmin, labelDate, recruitMessages, toJstDate, type PracticeView } from '@studio-attendance/shared';
+import { durationLabel, isAdmin, labelDate, recruitMessages, toJstDate, type PracticeView } from '@studio-attendance/shared';
 import { api } from '../api';
 import { appBaseUrl, canShareTargetPicker, shareFlexMessages, shareLink } from '../liff';
 import { CalendarView } from './CalendarView';
@@ -17,8 +17,9 @@ import {
   type ScheduleViewMode,
 } from './calendarLogic';
 import { MyAnswerBadge, NoticeBell, TicketSub } from './List';
-import { DeleteConfirmDialog, Fee, Icon, Spinner, StatusBadge, Stub, Tabs, TopBar, go, place, useApp, useRunner } from '../ui';
+import { DeleteConfirmDialog, Fee, Icon, Spinner, StatusBadge, Stub, TopBar, go, place, useApp, useRunner } from '../ui';
 import { buildSummaryAnswerShareData, canPickForRemind, defaultRemindTargets, filterAvailableGroups, filterRecruitPractices, joinKeyOf, readRecruitScope, registerPath, saveRecruitScope, sendResultToast, unsentGroupNames, type RecruitScope } from './recruitLogic';
+import { getMinShortage } from './scheduleLogic';
 
 /**
  * 「募集」。自分が登録した練習（管理者はすべての練習）を並べ、押すと募集・編集の画面へ。
@@ -171,15 +172,15 @@ export function RecruitListPage() {
         <div class="recruit-actions">
           <button
             type="button"
-            class="btn primary small"
+            class="btn primary"
             onClick={() => (opened ? setOpened(null) : go(registerPath(selectedDate, today)))}
           >
-            <Icon name="plus" size={16} />
+            <Icon name="plus" size={18} />
             予約を登録
           </button>
           <button
             type="button"
-            class="btn small"
+            class="btn"
             disabled={!selecting && pickable.length === 0}
             aria-pressed={selecting}
             onClick={() => {
@@ -188,23 +189,31 @@ export function RecruitListPage() {
               else setSelecting(true);
             }}
           >
-            <Icon name={selecting ? 'x' : 'send'} size={16} />
+            <Icon name={selecting ? 'x' : 'send'} size={18} />
             {selecting ? '選択をやめる' : 'まとめて共有'}
           </button>
         </div>
         {admin && (
-          <div class="tabs-head">
-            <Tabs
-              value={scope}
-              onChange={(s) => {
-                selectScope(s);
-                setSelectedDate(null);
-              }}
-              items={[
-                { key: 'mine', label: '自分', count: mine.length },
-                { key: 'all', label: 'すべて', count: all.length },
-              ]}
-            />
+          <div class="chips schedule-tabs is-short" role="tablist" aria-label="予約者で絞り込み">
+            {([
+              { key: 'mine', label: '自分', count: mine.length },
+              { key: 'all', label: 'すべて', count: all.length },
+            ] as const).map((t) => (
+              <button
+                key={t.key}
+                type="button"
+                class="chip"
+                role="tab"
+                aria-selected={scope === t.key}
+                onClick={() => {
+                  selectScope(t.key);
+                  setSelectedDate(null);
+                }}
+              >
+                {t.label}
+                <span class="count">{t.count}</span>
+              </button>
+            ))}
           </div>
         )}
         <div class="filter-fold" aria-hidden={!showFilter} data-open={showFilter} inert={!showFilter ? true : undefined}>
@@ -305,6 +314,8 @@ export function RecruitListPage() {
           {monthGroups.map((m) => {
             const mKey = `month:${m.month}`;
             const isMOpen = !collapsedKeys.has(mKey);
+            // 1週分しかない月は、月見出しだけで足りる
+            const hasWeekHeads = m.weeks.length > 1;
             return (
               <section key={m.month} class="schedule-group">
                 <button
@@ -323,10 +334,10 @@ export function RecruitListPage() {
                 <div class="schedule-group-body" data-open={isMOpen}>
                   {m.weeks.map((w) => {
                     const wKey = `week:${m.month}:${w.start}`;
-                    const isWOpen = !collapsedKeys.has(wKey);
+                    const isWOpen = !hasWeekHeads || !collapsedKeys.has(wKey);
                     return (
                       <div key={wKey} class="schedule-subgroup">
-                        <button
+                        {hasWeekHeads && <button
                           type="button"
                           class="schedule-group-head week"
                           onClick={() => toggleCollapse(wKey)}
@@ -338,7 +349,7 @@ export function RecruitListPage() {
                           </span>
                           <span>{w.label}</span>
                           <span class="group-count">{w.items.length}件</span>
-                        </button>
+                        </button>}
                         <div class="schedule-group-body" data-open={isWOpen}>
                           <div class="ticket-grid">
                             {w.items.map((v) =>
@@ -484,6 +495,7 @@ function RecruitTicket({ v, showBooker }: { v: PracticeView; showBooker: boolean
       ? v.groupNames
       : p.groups.map((gid) => me.groups.find((g) => g.id === gid)?.name ?? gid);
   const hasGroups = targetGroups.length > 0;
+  const shortage = getMinShortage(v, me.settings);
 
   return (
     <article
@@ -499,6 +511,7 @@ function RecruitTicket({ v, showBooker }: { v: PracticeView; showBooker: boolean
           <span>
             {p.start}–{p.end}
           </span>
+          <span class="duration">{durationLabel(p.start, p.end)}</span>
           <StatusBadge v={v} />
           <MyAnswerBadge answer={v.myAnswer} />
         </div>
@@ -511,6 +524,7 @@ function RecruitTicket({ v, showBooker }: { v: PracticeView; showBooker: boolean
           </span>
           <Fee v={v} />
         </div>
+        {shortage > 0 && <div class="min-short">最低人数まであと{shortage}人</div>}
         <div class="ticket-groups-row">
           <div class="ticket-groups">
             {hasGroups ? (
@@ -523,7 +537,7 @@ function RecruitTicket({ v, showBooker }: { v: PracticeView; showBooker: boolean
                 ))}
               </>
             ) : (
-              <span class="unrecruited-label">未募集</span>
+              <span class="label">未募集</span>
             )}
           </div>
         </div>

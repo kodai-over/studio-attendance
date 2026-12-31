@@ -569,6 +569,7 @@ export function RsvpButtons({
   onBlocked,
   busy,
   solo,
+  labels,
 }: {
   value: Answer | null;
   status: string;
@@ -580,6 +581,8 @@ export function RsvpButtons({
   busy?: boolean;
   /** チケットの外に単独で置く（大きなボタンにする） */
   solo?: boolean;
+  /** 記号の横に「行く」などの名前も出す（場所に余裕のある詳細・参加リンクの画面） */
+  labels?: boolean;
 }) {
   const closed = status === '中止' || status === '終了';
   const full = status === '満員' && value !== '行く';
@@ -608,6 +611,7 @@ export function RsvpButtons({
             <span class="mark" aria-hidden="true">
               {ANSWER_MARK[a]}
             </span>
+            {labels && <span aria-hidden="true">{ANSWER_LABEL[a]}</span>}
           </button>
         );
       })}
@@ -626,13 +630,16 @@ export const Avatar = ({ name, guest }: { name: string; guest?: boolean }) => (
 export function Pass({
   date,
   time,
+  duration,
   status,
   fields,
 }: {
   date: string;
   time?: string;
+  /** 利用時間（例: 2時間） */
+  duration?: string;
   status: string;
-  fields: { label: string; value: ComponentChildren; note?: string | null; wide?: boolean }[];
+  fields: { label: string; value: ComponentChildren; note?: ComponentChildren; wide?: boolean }[];
 }) {
   const [, m, d] = date.split('-').map(Number);
   const dayClass = dayClassOf(date);
@@ -641,7 +648,12 @@ export function Pass({
       <div class="pass-head">
         <h2 class="pass-date">
           {m}月{d}日<span class={`w ${dayClass}`}>({weekday(date)})</span>
-          {time && <span class="pass-time">{time}</span>}
+          {time && (
+            <span class="pass-time">
+              {time}
+              {duration && <span class="duration">{duration}</span>}
+            </span>
+          )}
         </h2>
         <StatusBadge v={{ practice: { status } }} />
       </div>

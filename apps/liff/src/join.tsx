@@ -1,7 +1,7 @@
 /** 参加リンクのページ。LINEを使わない人が名前を入れて回答する */
 import { render } from 'preact';
-import { useEffect, useState } from 'preact/hooks';
-import { yen, type Answer, type JoinView } from '@studio-attendance/shared';
+import { useEffect, useRef, useState } from 'preact/hooks';
+import { durationLabel, yen, type Answer, type JoinView } from '@studio-attendance/shared';
 import { joinApi } from './api';
 import './styles.css';
 import { initTheme } from './theme';
@@ -35,6 +35,7 @@ function JoinPage() {
   const [error, setError] = useState<string | null>(null);
   const [name, setName] = useState(() => load(NAME_KEY));
   const [busy, setBusy] = useState(false);
+  const nameRef = useRef<HTMLInputElement>(null);
   const [toast, toastNode] = useToast();
 
   useEffect(() => {
@@ -44,7 +45,10 @@ function JoinPage() {
   }, []);
 
   const answer = async (a: Answer) => {
-    if (!name.trim()) return toast('名前を入力してください', true);
+    if (!name.trim()) {
+      nameRef.current?.focus();
+      return toast('名前を入力してください', true);
+    }
     setBusy(true);
     try {
       const r = await joinApi('answer', { id, key, name: name.trim(), answer: a, participant: load(pidKey) || undefined });
@@ -69,11 +73,12 @@ function JoinPage() {
       <Pass
         date={v.date}
         time={`${v.start}–${v.end}`}
+        duration={durationLabel(v.start, v.end)}
         status={v.status}
         fields={[
           { label: 'スタジオ', value: v.studio, wide: !v.room },
           ...(v.room ? [{ label: '部屋', value: v.room, note: v.roomInfo }] : []),
-          { label: '参加人数', value: v.goingCount },
+          { label: '参加人数', value: `${v.goingCount}人` },
           { label: '1人あたり', value: v.perPerson != null ? yen(v.perPerson) : '—' },
           ...(v.memo ? [{ label: 'メモ', value: v.memo, wide: true }] : []),
         ]}
@@ -83,10 +88,11 @@ function JoinPage() {
         <>
           <label class="field">
             <span>名前</span>
-            <input type="text" value={name} maxLength={30} placeholder="名前" onInput={(e) => setName(e.currentTarget.value)} />
+            <input ref={nameRef} type="text" value={name} maxLength={30} autoComplete="name" onInput={(e) => setName(e.currentTarget.value)} />
           </label>
-          <div class="section-gap">
-            <RsvpButtons solo value={v.myAnswer} status={v.status} busy={busy} onAnswer={answer} />
+          <div class="field">
+            <span>あなたの回答</span>
+            <RsvpButtons solo labels value={v.myAnswer} status={v.status} busy={busy} onAnswer={answer} />
           </div>
           <p class="note center section-gap">LINEなしで回答できます。押し直すと変更できます</p>
         </>

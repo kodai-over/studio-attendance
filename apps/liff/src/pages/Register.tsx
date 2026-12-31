@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'preact/hooks';
-import { addDays, defaultFee, endAfterStart, labelDate, MAX_SCREENSHOTS, skippedNote, toJstDate, type DraftItemKind, type NewPracticeInput, type Reservation } from '@studio-attendance/shared';
+import { addDays, defaultFee, durationLabel, endAfterStart, labelDate, MAX_SCREENSHOTS, skippedNote, toJstDate, type DraftItemKind, type NewPracticeInput, type Reservation } from '@studio-attendance/shared';
 import { api } from '../api';
 import { RoomInfo, RoomSelect, StudioSelect } from '../components/StudioRoom';
 import { appBaseUrl, shareLink } from '../liff';
@@ -305,7 +305,10 @@ export function RegisterPage({ draftId, recruit = false, date = null }: { draftI
           return (
             <section class="draft" key={r.key} data-kind={r.kind}>
               <div class="draft-head">
-                <span class="grow">{r.date ? labelDate(r.date) : `予約情報 ${i + 1}`}</span>
+                <span class="grow">
+                  {r.date ? labelDate(r.date) : `予約情報 ${i + 1}`}
+                  {r.start && r.end && durationLabel(r.start, r.end) && <span class="duration">{durationLabel(r.start, r.end)}</span>}
+                </span>
                 {r.kind && KIND_TAG[r.kind] && <span class={`label ${KIND_TAG[r.kind].cls}`}>{KIND_TAG[r.kind].label}</span>}
                 {rows.length > 1 && (
                   <button class="icon-btn" aria-label="この予約情報を削除" onClick={() => setRows(rows.filter((x) => x.key !== r.key))}>
@@ -431,7 +434,7 @@ function GroupToggles({ groups, defaults, value, onChange }: { groups: { id: str
       {groups.map((g) => (
         <button class="chip" aria-pressed={value.includes(g.id)} onClick={() => onChange(value.includes(g.id) ? value.filter((x) => x !== g.id) : [...value, g.id])}>
           {g.name}
-          {defaults.includes(g.id) && <span class="dot" title="ふだんの送り先" />}
+          {defaults.includes(g.id) && <span class="dot" title="普段の送り先" />}
         </button>
       ))}
     </div>

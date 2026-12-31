@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { computeCancelDeadline, endAfterStart, roomInfo, yen, type Answer, type AttendeeView, type PracticePatch, type PracticeView } from '@studio-attendance/shared';
+import { computeCancelDeadline, durationLabel, endAfterStart, roomInfo, yen, type Answer, type AttendeeView, type PracticePatch, type PracticeView } from '@studio-attendance/shared';
 import { api } from '../api';
 import { RoomSelect } from '../components/StudioRoom';
 import { openCalendar, prefersIcs, shareLink } from '../liff';
 import { Avatar, DeleteConfirmDialog, FRESH_MS, Icon, Pass, RsvpButtons, Spinner, Syncing, TopBar, go, shareData, useApp, useRunner } from '../ui';
 import { applyOptimisticAnswer } from './List';
 import { canSendRecruit, resolveRecruitGroups, sendConfirmMessage, sendResultToast, unsentGroupNames } from './recruitLogic';
+import { getMinShortage } from './scheduleLogic';
 
 /**
  * 一覧にある内容ですぐ表示し、最新の内容は裏で取り直す（取り直している間もボタンは押せる）。
@@ -53,10 +54,12 @@ export function PracticePass({ v }: { v: PracticeView }) {
   const { me } = useApp();
   const p = v.practice;
   const deadline = computeCancelDeadline(p.date, p.studio, me?.settings?.cancelRules ?? []);
+  const shortage = getMinShortage(v, me?.settings);
   return (
     <Pass
       date={p.date}
       time={`${p.start}–${p.end}`}
+      duration={durationLabel(p.start, p.end)}
       status={p.status}
       fields={[
         { label: 'スタジオ', value: p.studio, wide: !p.room },
@@ -71,7 +74,7 @@ export function PracticePass({ v }: { v: PracticeView }) {
           ),
           note: p.feeOverride ? '調整済み' : null,
         },
-        { label: '参加人数', value: <>{v.goingCount}{p.max ? <small class="of"> / {p.max}</small> : null}</>, note: p.min ? `最低人数 ${p.min}人` : null },
+        { label: '参加人数', value: <>{v.goingCount}{p.max ? <small class="of"> / {p.max}</small> : null}人</>, note: shortage > 0 ? <span class="min-short">最低人数まであと{shortage}人</span> : p.min ? `最低人数 ${p.min}人` : null },
         { label: '予約者', value: v.bookerName, wide: !deadline },
         ...(deadline
           ? [
@@ -134,10 +137,16 @@ export function DetailPage({ id, focus }: { id: string; focus: 'calendar' | null
     }
   };
 
-  // 行くと答えたら、カレンダーに追加をすぐ下に出す
-  const calendar = <CalendarButtons v={v} highlight={going} />;
   const removeAttendee = (a: AttendeeView) => update(() => api('removeAttendance', { id, participant: a.participant }), '削除しました');
   const isBooker = v.practice.booker === me.member.userId;
+  const calendar = (
+    <div class="detail-extra" key="calendar">
+      <div class="sec-head" ref={calRef}>
+        カレンダーに追加
+      </div>
+      <CalendarButtons v={v} highlight={going && !isBooker} />
+    </div>
+  );
 
   return (
     <>
@@ -165,6 +174,7 @@ export function DetailPage({ id, focus }: { id: string; focus: 'calendar' | null
               <span class="detail-rsvp-label">あなたの回答</span>
               <div class="detail-rsvp-controls">
                 <RsvpButtons
+                  labels
                   value={v.myAnswer}
                   status={v.practice.status}
                   busy={answering}
@@ -177,7 +187,10 @@ export function DetailPage({ id, focus }: { id: string; focus: 'calendar' | null
           </section>
         </div>
 
-        <div class="detail-side">
+        {/* 行くと答えたら、カレンダーに追加を回答のすぐ下に出す */}
+        {going && calendar}
+
+        <div class="detail-side" key="side">
           <Attendees v={v} onRemove={removeAttendee} />
 
           {isBooker && (
@@ -214,12 +227,7 @@ export function DetailPage({ id, focus }: { id: string; focus: 'calendar' | null
           )}
         </div>
 
-        <div class="detail-extra">
-          <div class="sec-head" ref={calRef}>
-            カレンダーに追加
-          </div>
-          {calendar}
-        </div>
+        {!going && calendar}
       </div>
     </>
   );
@@ -376,7 +384,7 @@ function RecruitForm({ v, onRemind, busy }: { v: PracticeView; onRemind: (groups
             ))}
           </div>
           {!v.canEdit && <p class="note">共有できるのは予約者と管理者です</p>}
-          <button class="btn primary block section-gap-sm" disabled={busy || !canSend} onClick={() => setConfirming(true)}>
+          <button class="btn primary block section-gap" disabled={busy || !canSend} onClick={() => setConfirming(true)}>
             <Icon name="send" size={18} />
             {chosen.length > 0 ? `${chosen.length}グループに共有` : 'グループに共有'}
           </button>

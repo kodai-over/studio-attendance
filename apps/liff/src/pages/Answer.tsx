@@ -4,7 +4,6 @@ import {
   roomInfo,
   toJstDate,
   toJstTime,
-  yen,
   type Answer,
   type PracticeView,
 } from '@studio-attendance/shared';
@@ -548,20 +547,22 @@ export function AnswerPage({ ids: raw }: { ids: string[] }) {
                 onAnswer={(a) => handleStageAnswer(v.practice.id, a)}
                 onClear={() => handleStageAnswer(v.practice.id, null)}
                 footer={
+                  isSpecific ? (
+                    <button type="button" class="ticket-more" aria-expanded={expanded} onClick={() => toggleExpand(v.practice.id)}>
+                      {expanded ? '閉じる' : '参加者・メモを見る'}
+                      <Icon name="chevron" size={14} />
+                    </button>
+                  ) : undefined
+                }
+                detail={
                   expanded ? (
                     <div class="ticket-expand">
-                      <div class="ticket-expand-grid">
-                        <div>
-                          <span class="expand-label">1人あたり</span>
-                          <strong>{v.perPerson != null ? yen(v.perPerson) : '—'}</strong>
+                      {rInfo && (
+                        <div class="expand-row">
+                          <span class="expand-label">広さ</span>
+                          <span>{rInfo}</span>
                         </div>
-                        {rInfo && (
-                          <div>
-                            <span class="expand-label">広さ</span>
-                            <strong>{rInfo}</strong>
-                          </div>
-                        )}
-                      </div>
+                      )}
                       <div class="expand-row">
                         <span class="expand-label">○ 行く（{v.going.length}人）</span>
                         <span>{goingNames || 'まだいません'}</span>
