@@ -1,6 +1,6 @@
 import { createContext, type ComponentChildren } from 'preact';
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'preact/hooks';
-import { canRegister, computeCancelDeadline, isActive, isHoliday, isPastPractice, labelDate, shouldNotifyPracticeCancellation, toJstDate, toJstTime, weekday, yen, type Answer, type MeView, type PracticeView } from '@studio-attendance/shared';
+import { canRegister, isActive, isHoliday, isPastPractice, labelDate, practiceCancelDeadline, shouldNotifyPracticeCancellation, toJstDate, toJstTime, weekday, yen, type Answer, type MeView, type PracticeView } from '@studio-attendance/shared';
 import { getUnansweredSummary } from './pages/answerLogic';
 import { HOME_READ_EVENT, getHomeUnreadStatus } from './pages/homeLogic';
 import { applyTheme, getTheme, type ThemeMode } from './theme';
@@ -710,9 +710,9 @@ export function cancelDeadlineDisplay(
 }
 
 /** チケットに出すキャンセル期限 */
-export function CancelDeadlineBadge({ date, studio }: { date: string; studio: string }) {
+export function CancelDeadlineBadge({ date, studio, cancelAt }: { date: string; studio: string; cancelAt?: string | null }) {
   const { me } = useApp();
-  const shown = cancelDeadlineDisplay(computeCancelDeadline(date, studio, me?.settings?.cancelRules ?? []));
+  const shown = cancelDeadlineDisplay(practiceCancelDeadline({ date, studio, cancelAt }, me?.settings?.cancelRules ?? []));
   if (!shown) return null;
 
   return (

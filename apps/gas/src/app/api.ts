@@ -17,6 +17,7 @@ import {
   perPersonFee,
   safeEqual,
   sortPractices,
+  timingError,
   toJstDate,
   toJstTime,
   appLink,
@@ -442,6 +443,10 @@ const handlers: { [A in ApiAction]: Handler<A> } = {
       if (patch.min !== undefined) next.min = positiveOrNull(patch.min);
       if (patch.feeOverride !== undefined) next.feeOverride = positiveOrNull(patch.feeOverride);
       if (patch.memo !== undefined) next.memo = String(patch.memo).slice(0, 1000);
+      if (patch.cancelAt !== undefined) next.cancelAt = patch.cancelAt || null;
+      if (patch.remindAt !== undefined) next.remindAt = patch.remindAt || null;
+      const wrong = timingError(next);
+      if (wrong) fail(wrong);
       ctx.store.savePractice(next);
       refreshStatus(ctx, next);
     });

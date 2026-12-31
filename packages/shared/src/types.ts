@@ -26,6 +26,10 @@ export interface Practice {
   warned: boolean;
   /** 開始の24時間前のお知らせ（前日リマインド）を送った */
   reminded: boolean;
+  /** 手で決めたキャンセル期限（日本時間の 'YYYY-MM-DD HH:mm'）。無ければスタジオの決まりから計算する */
+  cancelAt?: string | null;
+  /** 手で決めたリマインドの日時（日本時間の 'YYYY-MM-DD HH:00'）。無ければ開始の24時間前 */
+  remindAt?: string | null;
   createdAt: string;
 }
 

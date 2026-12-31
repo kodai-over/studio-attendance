@@ -1543,6 +1543,7 @@ textarea {
 /* まとまりの中の入力欄とボタンは背景で分ける */
 .menu-item input[type='text'],
 .menu-item input[type='number'],
+.menu-item input[type='date'],
 .menu-item input[type='time'],
 .menu-item select,
 .menu-item textarea,
@@ -1619,6 +1620,10 @@ select + input {
 }
 .row.spread {
   justify-content: space-between;
+}
+/* 自動か日時を指定かを選ぶ欄。指定のときだけ、下に日付と時刻が出る */
+.when > .grid2 {
+  margin-top: var(--sp-2);
 }
 /* キャンセル期限：スタジオ・何日前・時刻。時刻が切れないよう、日数の欄を狭くする */
 .grid3.rule-cols {

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { computeCancelDeadline, durationLabel, endAfterStart, roomInfo, yen, type Answer, type AttendeeView, type PracticePatch, type PracticeView } from '@studio-attendance/shared';
+import { durationLabel, endAfterStart, practiceCancelDeadline, roomInfo, yen, type Answer, type AttendeeView, type PracticePatch, type PracticeView } from '@studio-attendance/shared';
 import { api } from '../api';
+import { CancelAtField, RemindAtField } from '../components/Timing';
 import { RoomSelect } from '../components/StudioRoom';
 import { openCalendar, prefersIcs, shareLink } from '../liff';
 import { Avatar, DeleteConfirmDialog, FRESH_MS, Icon, Pass, RsvpButtons, Spinner, Syncing, TopBar, go, shareData, useApp, useRunner } from '../ui';
@@ -53,7 +54,7 @@ export function usePractice(id: string) {
 export function PracticePass({ v }: { v: PracticeView }) {
   const { me } = useApp();
   const p = v.practice;
-  const deadline = computeCancelDeadline(p.date, p.studio, me?.settings?.cancelRules ?? []);
+  const deadline = practiceCancelDeadline(p, me?.settings?.cancelRules ?? []);
   const shortage = getMinShortage(v, me?.settings);
   return (
     <Pass
@@ -459,6 +460,8 @@ export function EditForm({
     min: p.min ? String(p.min) : '',
     feeOverride: p.feeOverride ? String(p.feeOverride) : '',
     memo: p.memo,
+    cancelAt: p.cancelAt ?? '',
+    remindAt: p.remindAt ?? '',
   });
   const set = (k: keyof typeof f) => (e: Event) => setF({ ...f, [k]: (e.currentTarget as HTMLInputElement).value });
   const num = (s: string) => (s.trim() === '' ? null : Number(s));
@@ -506,6 +509,8 @@ export function EditForm({
               <input type="number" inputMode="numeric" placeholder="自動" value={f.feeOverride} onInput={set('feeOverride')} />
             </label>
           </div>
+          <CancelAtField date={p.date} studio={p.studio} value={f.cancelAt} onChange={(cancelAt) => setF({ ...f, cancelAt })} />
+          <RemindAtField date={p.date} start={f.start} value={f.remindAt} onChange={(remindAt) => setF({ ...f, remindAt })} />
           <label class="field">
             <span>メモ</span>
             <textarea rows={3} value={f.memo} onInput={set('memo')} />
@@ -514,7 +519,7 @@ export function EditForm({
             class="btn primary block"
             disabled={busy}
             onClick={() =>
-              onSave({ start: f.start, end: f.end, room: f.room, fee: Number(f.fee) || 0, max: num(f.max), min: num(f.min), feeOverride: num(f.feeOverride), memo: f.memo })
+              onSave({ start: f.start, end: f.end, room: f.room, fee: Number(f.fee) || 0, max: num(f.max), min: num(f.min), feeOverride: num(f.feeOverride), memo: f.memo, cancelAt: f.cancelAt || null, remindAt: f.remindAt || null })
             }
           >
             保存

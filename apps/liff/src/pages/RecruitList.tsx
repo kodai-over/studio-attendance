@@ -541,7 +541,7 @@ function RecruitTicket({ v, showBooker }: { v: PracticeView; showBooker: boolean
             )}
           </div>
         </div>
-        <TicketSub booker={showBooker ? v.bookerName : null} date={p.date} studio={p.studio} />
+        <TicketSub booker={showBooker ? v.bookerName : null} date={p.date} studio={p.studio} cancelAt={p.cancelAt} />
       </button>
     </article>
   );

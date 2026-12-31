@@ -145,6 +145,38 @@ export function computeCancelDeadline(
   };
 }
 
+/** 'YYYY-MM-DD HH:mm' を日付と時刻に分ける。形が違えば null */
+export function splitDateTime(s: unknown): { date: string; time: string } | null {
+  if (typeof s !== 'string') return null;
+  const [date, time, ...rest] = s.trim().split(' ');
+  const t = normalizeTime(time);
+  return rest.length === 0 && isValidDate(date) && t && minutes(t) < 24 * 60 ? { date, time: t } : null;
+}
+
+/** 予約情報のキャンセル期限。手で決めた日時があればそれを、無ければスタジオの決まりから計算したものを使う */
+export function practiceCancelDeadline(
+  p: Pick<Practice, 'date' | 'studio' | 'cancelAt'>,
+  rules: CancelRule[],
+  now: Date = new Date(),
+): CancelDeadline | null {
+  const own = splitDateTime(p.cancelAt);
+  if (!own) return computeCancelDeadline(p.date, p.studio, rules, now);
+  const diffMs = jstDateTime(own.date, own.time).getTime() - now.getTime();
+  return { ...own, formatted: `${labelDate(own.date)} ${own.time}`, isPast: diffMs <= 0, isSoon: diffMs > 0 && diffMs <= 24 * 60 * 60 * 1000 };
+}
+
+/** 手で決めたキャンセル期限・リマインドの日時の誤り。問題なければ null */
+export function timingError(p: Pick<Practice, 'date' | 'start' | 'cancelAt' | 'remindAt'>): string | null {
+  const start = jstDateTime(p.date, p.start);
+  for (const [label, value] of [['キャンセル期限', p.cancelAt], ['リマインド', p.remindAt]] as const) {
+    if (!value) continue;
+    const at = splitDateTime(value);
+    if (!at) return `${label}の日時を入力してください`;
+    if (jstDateTime(at.date, at.time) >= start) return `${label}は開始時刻より前にしてください`;
+  }
+  return null;
+}
+
 export function isActive(p: Pick<Practice, 'status'>): boolean {
   return p.status === '募集中' || p.status === '満員';
 }

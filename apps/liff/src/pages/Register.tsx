@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'preact/hooks';
-import { addDays, defaultFee, durationLabel, endAfterStart, labelDate, MAX_SCREENSHOTS, skippedNote, toJstDate, type DraftItemKind, type NewPracticeInput, type Reservation } from '@studio-attendance/shared';
+import { addDays, defaultFee, durationLabel, endAfterStart, labelDate, MAX_SCREENSHOTS, skippedNote, timingError, toJstDate, type DraftItemKind, type NewPracticeInput, type Reservation } from '@studio-attendance/shared';
 import { api } from '../api';
+import { CancelAtField, RemindAtField, shiftDateTime } from '../components/Timing';
 import { RoomInfo, RoomSelect, StudioSelect } from '../components/StudioRoom';
 import { appBaseUrl, shareLink } from '../liff';
 import { buildSummaryAnswerShareData, filterAvailableGroups, initialRegisterDate } from './recruitLogic';
@@ -17,6 +18,9 @@ interface FormRow {
   max: string;
   min: string;
   memo: string;
+  /** 手で決めたキャンセル期限・リマインドの日時（空なら自動） */
+  cancelAt: string;
+  remindAt: string;
   kind?: DraftItemKind | 'incomplete';
   /** スタジオ代を標準料金から自動で入れた（手で直したら false） */
   feeAuto?: boolean;
@@ -37,10 +41,24 @@ const emptyRow = (over: Partial<Omit<FormRow, 'key'>> = {}): FormRow => ({
   max: '',
   min: '',
   memo: '',
+  cancelAt: '',
+  remindAt: '',
   groups: [],
   ...over,
   key: ++seq,
 });
+/** 最後の予約情報を写して1週間後にしたもの。手で決めた日時も1週間ずらす */
+const nextWeek = (last?: FormRow): FormRow => {
+  const date = last?.date ? addDays(last.date, 7) : '';
+  return emptyRow({
+    ...last,
+    kind: undefined,
+    parts: undefined,
+    date,
+    cancelAt: shiftDateTime(last?.cancelAt ?? '', last?.date ?? '', date),
+    remindAt: shiftDateTime(last?.remindAt ?? '', last?.date ?? '', date),
+  });
+};
 const fromReservation = (r: Partial<Reservation>, kind: FormRow['kind'], groups: string[] = [], parts?: Reservation[]): FormRow =>
   emptyRow({ date: r.date ?? '', start: r.start ?? '', end: r.end ?? '', studio: r.studio ?? '', room: r.room ?? '', fee: r.fee != null ? String(r.fee) : '', kind, groups, parts });
 
@@ -124,7 +142,7 @@ export function RegisterPage({ draftId, recruit = false, date = null }: { draftI
         return r.parts.map((p, i) => {
           // 1つ目が既存の練習の延長なら、それは延長のまま（募集は送らない）
           const ext = i === 0 && r.kind === 'extension';
-          return { ...fromReservation(p, ext ? 'extension' : undefined, ext ? [] : r.groups), max: r.max, min: r.min, memo: r.memo };
+          return { ...fromReservation(p, ext ? 'extension' : undefined, ext ? [] : r.groups), max: r.max, min: r.min, memo: r.memo, cancelAt: r.cancelAt, remindAt: r.remindAt };
         });
       }),
     );
@@ -168,6 +186,11 @@ export function RegisterPage({ draftId, recruit = false, date = null }: { draftI
           : k === 'fee'
             ? { ...r, [k]: value, parts: undefined }
             : { ...r, [k]: value };
+        // 日付を変えたら、手で決めた日時も同じ日数だけずらす
+        if (k === 'date') {
+          next.cancelAt = shiftDateTime(r.cancelAt, r.date, value);
+          next.remindAt = shiftDateTime(r.remindAt, r.date, value);
+        }
         // 開始を変えたら、終了が開始の1時間後より前にならないようにそろえる
         if (k === 'start') next.end = endAfterStart(value, r.end);
         return k === 'fee' ? { ...next, feeAuto: false } : k === 'date' || k === 'start' || k === 'end' || k === 'room' ? autoFee(next) : next;
@@ -225,9 +248,13 @@ export function RegisterPage({ draftId, recruit = false, date = null }: { draftI
         max: r.max.trim() ? Number(r.max) : null,
         min: r.min.trim() ? Number(r.min) : null,
         memo: r.memo,
+        cancelAt: r.cancelAt || null,
+        remindAt: r.remindAt || null,
         groups: !withLink && pickable(r) ? r.groups : [],
       }));
     if (items.length === 0) return toast('登録する予約情報がありません', true);
+    const wrong = items.filter((i) => i.date && i.start).map(timingError).find(Boolean);
+    if (wrong) return toast(wrong, true);
     if (!withLink && me.actAs === 'test' && recruiting && !confirm('確認用アカウント「admin」として、グループに共有します。よろしいですか？')) return;
     setPhase('saving');
     const res = await run(() => api('createPractices', { items, groups: [], draftId: draftId ?? undefined }));
@@ -356,7 +383,7 @@ export function RegisterPage({ draftId, recruit = false, date = null }: { draftI
               <details class="section-gap-bottom">
                 <summary class="more-summary">
                   <Icon name="plus" size={16} />
-                  人数・メモ
+                  人数・期限・リマインド・メモ
                 </summary>
                 <div class="grid2">
                   <label class="field">
@@ -368,6 +395,8 @@ export function RegisterPage({ draftId, recruit = false, date = null }: { draftI
                     <input type="number" inputMode="numeric" placeholder={`標準 ${me.settings.minDefault}人`} value={r.min} onInput={(e) => update(r.key, 'min', e.currentTarget.value)} />
                   </label>
                 </div>
+                <CancelAtField date={r.date} studio={r.studio} value={r.cancelAt} onChange={(v) => update(r.key, 'cancelAt', v)} />
+                <RemindAtField date={r.date} start={r.start} value={r.remindAt} onChange={(v) => update(r.key, 'remindAt', v)} />
                 <label class="field">
                   <span>メモ</span>
                   <input type="text" placeholder="例：ショーケースの通し" value={r.memo} onInput={(e) => update(r.key, 'memo', e.currentTarget.value)} />
@@ -392,7 +421,7 @@ export function RegisterPage({ draftId, recruit = false, date = null }: { draftI
         })}
       </div>
 
-      <button class="add-row" onClick={() => setRows([...rows, emptyRow({ ...rows.at(-1), kind: undefined, parts: undefined, date: rows.at(-1)?.date ? addDays(rows.at(-1)!.date, 7) : '' })])}>
+      <button class="add-row" onClick={() => setRows([...rows, nextWeek(rows.at(-1))])}>
         <Icon name="plus" size={18} />
         予約情報を追加
       </button>

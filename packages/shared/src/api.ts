@@ -83,6 +83,8 @@ export interface NewPracticeInput extends Reservation {
   memo: string;
   /** この予約だけの募集先。無ければ登録全体の募集先（createPractices の groups）を使う */
   groups?: string[];
+  cancelAt?: string | null;
+  remindAt?: string | null;
 }
 
 export interface ParseResult {
@@ -104,7 +106,7 @@ export interface CreateResult {
   practices?: PracticeView[];
 }
 
-export type PracticePatch = Partial<Pick<Practice, 'start' | 'end' | 'room' | 'fee' | 'max' | 'min' | 'memo' | 'feeOverride'>>;
+export type PracticePatch = Partial<Pick<Practice, 'start' | 'end' | 'room' | 'fee' | 'max' | 'min' | 'memo' | 'feeOverride' | 'cancelAt' | 'remindAt'>>;
 
 export interface HomeView {
   me: MeView;

@@ -580,6 +580,8 @@ function draftPractice(ctx: Ctx, booker: Member, r: Reservation & { fee: number 
     feeOverride: null,
     warned: false,
     reminded: false,
+    cancelAt: input.cancelAt || null,
+    remindAt: input.remindAt || null,
     createdAt: ctx.now().toISOString(),
   };
 }
