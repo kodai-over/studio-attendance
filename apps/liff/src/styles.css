@@ -185,7 +185,7 @@ a {
   box-shadow: 0 0.5px 0 transparent;
   transition: box-shadow 0.2s, transform 0.28s cubic-bezier(0.2, 0.8, 0.2, 1);
 }
-/* 下にスクロールしている間は、上のバーと下のナビを画面の外へ隠す */
+/* 下にスクロールしている間は、上のバーを画面の外へ隠す（下のメニューは小さく縮めて残す） */
 :root[data-chrome='hidden'] .topbar {
   transform: translateY(-100%);
 }
@@ -379,6 +379,7 @@ a {
   user-select: none;
 }
 .chip[aria-pressed='true'],
+.chip[aria-selected='true'],
 .chip.active,
 .chip:has(input:checked) {
   background: var(--accent);
@@ -418,13 +419,9 @@ a {
   box-shadow: 0 -0.5px 0 var(--separator);
   backdrop-filter: saturate(1.8) blur(20px);
   -webkit-backdrop-filter: saturate(1.8) blur(20px);
-  transition: transform 0.28s cubic-bezier(0.2, 0.8, 0.2, 1);
-}
-/* 下にスクロールしている間は画面の外へ隠す */
-.navbar.is-hidden {
-  transform: translateY(calc(100% + 1px));
 }
 .navbar button {
+  position: relative;
   flex: 1;
   min-width: 0;
   display: flex;
@@ -436,7 +433,7 @@ a {
   border: 0;
   border-radius: var(--r-sm);
   background: transparent;
-  color: var(--text-3);
+  color: var(--text-2);
   font-size: var(--fs-2xs);
   font-weight: 600;
   white-space: nowrap;
@@ -444,6 +441,9 @@ a {
 }
 .navbar button[aria-current='page'] {
   color: var(--text);
+}
+.nav-label {
+  transition: opacity 0.2s;
 }
 .nav-icon {
   position: relative;
@@ -469,9 +469,6 @@ a {
     border-radius: var(--r-full);
     box-shadow: 0 0 0 0.5px var(--separator), var(--shadow);
   }
-  :root:is([data-client='line'], [data-client='app']) .navbar.is-hidden {
-    transform: translate(-50%, calc(100% + 16px + env(safe-area-inset-bottom)));
-  }
   :root:is([data-client='line'], [data-client='app']) .navbar button {
     border-radius: var(--r-full);
   }
@@ -480,6 +477,44 @@ a {
   }
   :root:is([data-client='line'], [data-client='app']) .toast {
     bottom: calc(100px + env(safe-area-inset-bottom));
+  }
+  /* 下にスクロールしている間は、小さな丸いメニューに縮める。今いる画面だけ名前を残す */
+  .navbar {
+    inset-inline: auto;
+    left: 50%;
+    width: 100%;
+    transform: translateX(-50%);
+    transition: width 0.28s cubic-bezier(0.2, 0.8, 0.2, 1), bottom 0.28s cubic-bezier(0.2, 0.8, 0.2, 1), border-radius 0.28s;
+  }
+  :root .navbar.is-compact {
+    bottom: calc(var(--sp-3) + env(safe-area-inset-bottom));
+    width: 248px;
+    padding: var(--sp-1);
+    border-radius: var(--r-full);
+    box-shadow: 0 0 0 0.5px var(--separator), var(--shadow);
+  }
+  .navbar.is-compact button {
+    flex-direction: row;
+    gap: 6px;
+    min-height: 44px;
+    padding: 0 var(--sp-2);
+    border-radius: var(--r-full);
+  }
+  /* 件数の丸が、横に並んだ名前に重ならないようにあける */
+  .navbar.is-compact .nav-icon:has(.count-badge) {
+    margin-right: var(--sp-2);
+  }
+  .navbar.is-compact button[aria-current='page'] {
+    flex: 2;
+    background: var(--surface-2);
+  }
+  /* 名前は見えなくしても、読み上げには残す */
+  .navbar.is-compact button:not([aria-current='page']) .nav-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    opacity: 0;
   }
 }
 
@@ -687,10 +722,16 @@ a {
 .time .my-answer {
   margin-left: auto;
 }
+.duration {
+  color: var(--text-2);
+  font-size: var(--fs-xs);
+  font-weight: 400;
+  white-space: nowrap;
+}
 .place {
   overflow: hidden;
-  font-size: var(--fs-sm);
-  color: var(--text-2);
+  font-size: var(--fs-md);
+  color: var(--text);
   white-space: nowrap;
   text-overflow: ellipsis;
 }
@@ -774,8 +815,38 @@ a {
   font-variant-numeric: tabular-nums;
 }
 .fee-per {
+  /* 全角の閉じかっこの右の空きを詰めて、金額の右端をそろえる */
+  margin-right: -0.5em;
   color: var(--text-2);
   font-size: var(--fs-xs);
+}
+
+/* 最低人数に届いていないときだけ出す、残り人数の目盛り */
+.min-meter {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  margin-top: var(--sp-1);
+  color: var(--warning);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  white-space: nowrap;
+}
+.pips {
+  display: flex;
+  flex: 1;
+  gap: 3px;
+  min-width: 0;
+}
+.pips i {
+  flex: 1;
+  height: 4px;
+  border-radius: var(--r-full);
+  background: var(--surface-2);
+  transition: background 0.2s;
+}
+.pips i.on {
+  background: var(--warning);
 }
 
 /* 自分の回答（一覧・詳細） */
@@ -818,10 +889,10 @@ a {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-height: 34px;
+  min-height: 44px;
   border: 0;
   background: transparent;
-  color: var(--text-3);
+  color: var(--text-2);
 }
 .rsvp button + button {
   box-shadow: -0.5px 0 0 var(--separator);
@@ -1992,14 +2063,71 @@ html {
   }
 }
 
+/* ---------- 予定: 回答の進み具合 ---------- */
+.answer-summary {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  margin-bottom: var(--sp-3);
+  padding: var(--sp-4);
+  border-radius: var(--r-md);
+  background: var(--surface);
+}
+.answer-summary .grow {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.3;
+}
+.answer-summary .grow b {
+  font-size: var(--fs-lg);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.answer-summary .grow span {
+  color: var(--text-2);
+  font-size: var(--fs-xs);
+}
+.answer-summary .btn {
+  min-height: 44px;
+  border-radius: var(--r-full);
+  padding: 0 var(--sp-4);
+}
+.ring {
+  position: relative;
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 52px;
+  height: 52px;
+}
+.ring svg {
+  position: absolute;
+  inset: 0;
+  fill: none;
+  stroke: var(--surface-2);
+  stroke-width: 5;
+  transform: rotate(-90deg);
+}
+.ring .value {
+  stroke: var(--accent);
+  stroke-linecap: round;
+  transition: stroke-dasharray 0.3s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.ring b {
+  position: relative;
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
 /* ---------- 予定: タブとカレンダー（バーの下に固定） ---------- */
 .schedule-head {
   position: sticky;
   top: var(--bar-h);
   transition: top 0.28s cubic-bezier(0.2, 0.8, 0.2, 1), padding-top 0.28s cubic-bezier(0.2, 0.8, 0.2, 1);
   z-index: 4;
-  margin: 0 calc(var(--pad-x) * -1) var(--sp-5);
-  padding: 0 var(--pad-x) var(--sp-3);
+  margin: 0 calc(var(--pad-x) * -1) var(--sp-2);
+  padding: var(--sp-1) var(--pad-x) var(--sp-3);
   background: var(--bg);
 }
 .schedule-head:has(.calendar) {
@@ -2011,8 +2139,29 @@ html {
   margin-bottom: var(--sp-2);
   padding-bottom: var(--sp-1);
 }
-.schedule-head .tabs-head {
-  margin: 0;
+/* 4つの絞り込みを、カードと同じ左右の端にそろえて並べる */
+.schedule-tabs {
+  flex-wrap: nowrap;
+  gap: 6px;
+}
+.schedule-tabs .chip {
+  position: relative;
+  flex: 1 1 auto;
+  justify-content: center;
+  gap: var(--sp-1);
+  padding: 0 var(--sp-1);
+  white-space: nowrap;
+}
+/* 見た目は小さいまま、押せる範囲を 44px に広げる */
+.schedule-tabs .chip::after {
+  content: '';
+  position: absolute;
+  inset: -4px 0;
+}
+.schedule-tabs .count {
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+  opacity: 0.7;
 }
 
 /* ---------- 予定: 曜日フィルター（格納型） ---------- */
@@ -2042,22 +2191,21 @@ html {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  height: var(--sp-6);
-  padding: 0 var(--sp-2);
+  height: 36px;
+  padding: 0 var(--sp-3);
   border-radius: var(--r-full);
-  border: 1px solid var(--separator);
+  border: 0;
   background: var(--surface);
-  color: var(--text-2);
+  color: var(--text);
   font-size: var(--fs-xs);
   cursor: pointer;
   user-select: none;
-  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+  transition: background 0.15s ease, color 0.15s ease;
 }
 .filter-chip[aria-pressed='true'],
 .filter-chip.active {
   background: var(--text);
   color: var(--bg);
-  border-color: var(--text);
   font-weight: 600;
 }
 .filter-chip:disabled {
@@ -2079,7 +2227,6 @@ html {
   height: var(--sp-6);
   padding: 0 var(--sp-2);
   background: var(--surface);
-  border: 1px solid var(--separator);
   border-radius: var(--r-full);
   font-size: var(--fs-xs);
   font-weight: 500;
@@ -2122,7 +2269,6 @@ html {
   margin-bottom: var(--sp-3);
   border-radius: var(--r-md);
   background: var(--surface);
-  border: 1px solid var(--separator);
   font-size: var(--fs-sm);
   font-weight: 500;
 }
@@ -2152,7 +2298,8 @@ html {
   align-items: center;
   gap: var(--sp-1);
   width: 100%;
-  padding: var(--sp-2) 0;
+  min-height: 44px;
+  padding: 0;
   border: none;
   background: transparent;
   text-align: left;
@@ -2164,8 +2311,6 @@ html {
   font-size: var(--fs-md);
   font-weight: 600;
   margin-top: var(--sp-2);
-  border-bottom: 1px solid var(--separator);
-  padding-bottom: var(--sp-2);
 }
 .schedule-group:first-child .schedule-group-head.month,
 .schedule-group:first-of-type .schedule-group-head.month {
@@ -2177,12 +2322,16 @@ html {
   color: var(--text-2);
   margin-top: var(--sp-1);
 }
+/* 開閉の印は右端に置き、見出しの文字をカードの左端にそろえる。開くと下向き、閉じると右向き */
 .schedule-group-head .chevron-icon {
   display: inline-flex;
+  order: 1;
+  color: var(--text-2);
+  transform: rotate(90deg);
   transition: transform 0.2s ease;
 }
 .schedule-group-head[data-open='false'] .chevron-icon {
-  transform: rotate(-90deg);
+  transform: none;
 }
 .schedule-group-head .group-count {
   margin-left: auto;
@@ -2374,10 +2523,6 @@ html {
     padding: max(var(--sp-3), env(safe-area-inset-top)) var(--sp-2) max(var(--sp-3), env(safe-area-inset-bottom)) calc(var(--sp-2) + env(safe-area-inset-left));
     box-shadow: 0.5px 0 0 var(--separator);
     overflow-y: auto;
-  }
-  /* 左に並べるときは隠さない */
-  .navbar.is-hidden {
-    transform: none;
   }
   .navbar button {
     flex: none;
@@ -2580,6 +2725,10 @@ html {
 }
 .today-section .sec-head {
   margin-top: 0;
+  padding: 0;
+  color: var(--text);
+  font-size: var(--fs-md);
+  font-weight: 600;
 }
 .detail-rsvp {
   margin-bottom: var(--sp-5);

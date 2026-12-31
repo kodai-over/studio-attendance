@@ -327,6 +327,17 @@ export function TopBar({
   );
 }
 
+/** 割合の輪。中に数字を出し、値が変わると輪がなめらかに伸びる */
+export const ProgressRing = ({ percent }: { percent: number }) => (
+  <span class="ring" role="img" aria-label={`${percent}%`}>
+    <svg viewBox="0 0 48 48" aria-hidden="true">
+      <circle cx="24" cy="24" r="21" />
+      {percent > 0 && <circle class="value" cx="24" cy="24" r="21" pathLength={100} stroke-dasharray={`${percent} 100`} />}
+    </svg>
+    <b>{percent}%</b>
+  </span>
+);
+
 /** 画面上部の文字タブ（下線と縦の区切りだけで切り替える） */
 export function Tabs<K extends string>({ items, value, onChange }: { items: { key: K; label: string; count?: number }[]; value: K; onChange: (k: K) => void }) {
   return (
@@ -499,6 +510,7 @@ export function NavBar() {
   ];
   const active = resolveActiveNavKey(path);
   const hidden = useHideOnScroll();
+  // 下にスクロールしている間、メニューは小さく縮めて残す（いつでも移れるように）。
   // 上のバーや予定のタブも同じ合図で動かすため、画面全体に印を付ける
   useEffect(() => {
     if (hidden) document.documentElement.dataset.chrome = 'hidden';
@@ -506,14 +518,14 @@ export function NavBar() {
   }, [hidden]);
   useEffect(() => () => void delete document.documentElement.dataset.chrome, []);
   return (
-    <nav class={`navbar${hidden ? ' is-hidden' : ''}`}>
+    <nav class={`navbar${hidden ? ' is-compact' : ''}`}>
       {items.map((it) => (
         <button aria-current={active === it.key ? 'page' : undefined} onClick={() => go(it.to)}>
           <span class="nav-icon">
             <Icon name={it.icon} size={24} />
             {it.badge != null && it.badge > 0 && <span class="count-badge">{it.badge}</span>}
           </span>
-          <span>{it.label}</span>
+          <span class="nav-label">{it.label}</span>
         </button>
       ))}
     </nav>
@@ -693,7 +705,7 @@ export function CancelDeadlineBadge({ date, studio }: { date: string; studio: st
 
   return (
     <span class={`deadline${shown.tone === 'normal' ? '' : ` is-${shown.tone}`}`}>
-      <Icon name="clock" size={13} />
+      {shown.tone === 'soon' && <Icon name="clock" size={13} />}
       <span>{shown.text}</span>
     </span>
   );

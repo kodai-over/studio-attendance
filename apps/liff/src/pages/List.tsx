@@ -2,7 +2,7 @@ import type { ComponentChildren } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { isMinePractice, isRsvpTarget, labelDate, toJstDate, toJstTime, type Answer, type PracticeView } from '@studio-attendance/shared';
 import { api } from '../api';
-import { CancelDeadlineBadge, FRESH_MS, Fee, Icon, RsvpButtons, Spinner, StatusBadge, Stub, Syncing, Tabs, TopBar, go, place, setNavigationGuard, useApp, useRunner } from '../ui';
+import { CancelDeadlineBadge, FRESH_MS, Fee, Icon, ProgressRing, RsvpButtons, Spinner, StatusBadge, Stub, Syncing, Tabs, TopBar, go, place, setNavigationGuard, useApp, useRunner } from '../ui';
 import {
   getDraftOwnerKey,
   needsAnswer,
@@ -37,6 +37,7 @@ import {
   markReleaseNotesRead,
   syncPracticeNotices,
 } from './homeLogic';
+import { durationLabel, getAnswerProgress, getMinShortage, type AnswerProgress } from './scheduleLogic';
 
 type Tab = 'all' | 'mine' | 'unanswered' | 'notGoing';
 const TAB_KEY = 'pb:tab';
@@ -228,6 +229,14 @@ export function ListPage({ initialTab }: { initialTab?: string | null }) {
     notGoing: active.filter((v) => v.myAnswer === '行かない'),
   };
   const baseList = groups[tab];
+  const tabItems: { key: Tab; label: string }[] = [
+    { key: 'all', label: 'すべて' },
+    { key: 'mine', label: '行く' },
+    { key: 'unanswered', label: '未回答' },
+    { key: 'notGoing', label: '行かない' },
+  ];
+  // 回答の進み具合は、保存済みの回答だけで数える（保存前の変更では動かさない）
+  const progress = getAnswerProgress(list, me, today, currentTime);
 
   // 今日の予定（当日分がある日だけ「すべて」「行く」の先頭に表示）
   const todayPractices = getTodayPractices(list, me, today);
@@ -241,8 +250,9 @@ export function ListPage({ initialTab }: { initialTab?: string | null }) {
     ? filteredList.filter((v) => v.practice.date === selectedDate)
     : filteredList;
 
-  // 月・週グループ
-  const monthGroups: MonthGroup[] = !selectedDate ? groupByMonthWeek(displayList) : [];
+  // 月・週グループ（「今日の予定」に出しているものは、下の一覧で繰り返さない）
+  const todayIds = new Set(showTodaySection ? todayPractices.map((v) => v.practice.id) : []);
+  const monthGroups: MonthGroup[] = !selectedDate ? groupByMonthWeek(displayList.filter((v) => !todayIds.has(v.practice.id))) : [];
 
   return (
     <>
@@ -269,18 +279,18 @@ export function ListPage({ initialTab }: { initialTab?: string | null }) {
         <NoticeBell />
       </TopBar>
 
+      {progress.total > 0 && (
+        <AnswerSummary progress={progress} onShowRest={tab === 'unanswered' ? undefined : () => selectTab('unanswered')} />
+      )}
+
       <div class="schedule-head">
-        <div class="tabs-head">
-          <Tabs
-            value={tab}
-            onChange={selectTab}
-            items={[
-              { key: 'all', label: 'すべて', count: list ? groups.all.length : undefined },
-              { key: 'mine', label: '行く', count: list ? groups.mine.length : undefined },
-              { key: 'unanswered', label: '未回答', count: list ? unansweredTargets.length : undefined },
-              { key: 'notGoing', label: '行かない', count: list ? groups.notGoing.length : undefined },
-            ]}
-          />
+        <div class="chips schedule-tabs" role="tablist" aria-label="回答で絞り込み">
+          {tabItems.map((t) => (
+            <button key={t.key} type="button" class="chip" role="tab" aria-selected={tab === t.key} onClick={() => selectTab(t.key)}>
+              {t.label}
+              {list && <span class="count">{groups[t.key].length}</span>}
+            </button>
+          ))}
         </div>
 
         {/* 格納型曜日フィルター */}
@@ -413,6 +423,8 @@ export function ListPage({ initialTab }: { initialTab?: string | null }) {
             monthGroups.map((m) => {
               const mKey = `month:${m.month}`;
               const isMOpen = !collapsedKeys.has(mKey);
+              // 1週分しかない月は、月見出しだけで足りる
+              const hasWeekHeads = m.weeks.length > 1;
               return (
                 <section key={m.month} class="schedule-group">
                   <button
@@ -431,10 +443,10 @@ export function ListPage({ initialTab }: { initialTab?: string | null }) {
                   <div class="schedule-group-body" data-open={isMOpen}>
                     {m.weeks.map((w) => {
                       const wKey = `week:${m.month}:${w.start}`;
-                      const isWOpen = !collapsedKeys.has(wKey);
+                      const isWOpen = !hasWeekHeads || !collapsedKeys.has(wKey);
                       return (
                         <div key={wKey} class="schedule-subgroup">
-                          <button
+                          {hasWeekHeads && <button
                             type="button"
                             class="schedule-group-head week"
                             onClick={() => toggleCollapse(wKey)}
@@ -446,7 +458,7 @@ export function ListPage({ initialTab }: { initialTab?: string | null }) {
                             </span>
                             <span>{w.label}</span>
                             <span class="group-count">{w.items.length}件</span>
-                          </button>
+                          </button>}
                           <div class="schedule-group-body" data-open={isWOpen}>
                             <div class="ticket-grid">
                               {w.items.map((v) => (
@@ -494,6 +506,27 @@ export function ListPage({ initialTab }: { initialTab?: string | null }) {
         </div>
       )}
     </>
+  );
+}
+
+/** 回答の進み具合。自分に届いている予約情報のうち、回答済の件数と割合を予定画面の先頭に出す */
+function AnswerSummary({ progress, onShowRest }: { progress: AnswerProgress; onShowRest?: () => void }) {
+  const done = progress.answered === progress.total;
+  return (
+    <section class="answer-summary" aria-label="回答の進み具合">
+      <ProgressRing percent={progress.percent} />
+      <div class="grow">
+        <b>
+          {progress.answered}/{progress.total}件
+        </b>
+        <span>{done ? 'すべて回答済' : '回答済'}</span>
+      </div>
+      {!done && onShowRest && (
+        <button type="button" class="btn primary small" onClick={onShowRest}>
+          未回答を見る
+        </button>
+      )}
+    </section>
   );
 }
 
@@ -731,8 +764,9 @@ export function PracticeCard({
   busy?: boolean;
   highlighted?: boolean;
 }) {
-  const { toast } = useApp();
+  const { toast, me } = useApp();
   const p = v.practice;
+  const shortage = getMinShortage(v, me?.settings);
   const open = onOpen ?? (() => go(`/p/${encodeURIComponent(p.id)}`));
 
   const handleBlocked = (reason: 'full' | 'closed') => {
@@ -753,6 +787,7 @@ export function PracticeCard({
           <span>
             {p.start}–{p.end}
           </span>
+          <span class="duration">{durationLabel(p.start, p.end)}</span>
           <StatusBadge v={v} />
           {!onAnswer && <MyAnswerBadge answer={v.myAnswer} />}
         </div>
@@ -765,6 +800,16 @@ export function PracticeCard({
           </span>
           <Fee v={v} />
         </div>
+        {shortage && (
+          <div class="min-meter">
+            <span class="pips" aria-hidden="true">
+              {Array.from({ length: shortage.min }, (_, i) => (
+                <i key={i} class={i < v.goingCount ? 'on' : undefined} />
+              ))}
+            </span>
+            <span>最低人数まであと{shortage.rest}人</span>
+          </div>
+        )}
         <TicketSub booker={v.bookerName} date={p.date} studio={p.studio} />
       </button>
       {onAnswer && <RsvpButtons value={v.myAnswer} status={p.status} busy={busy} onAnswer={onAnswer} onClear={onClear} onBlocked={handleBlocked} />}
