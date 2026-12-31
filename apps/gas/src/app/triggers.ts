@@ -1,12 +1,12 @@
 import {
-  cancelWarningAt,
   dailySummaryMessage,
   dayBeforeCard,
-  findCancelRule,
   goingList,
   isActive,
   jstDateTime,
   perPersonFee,
+  practiceRemindAt,
+  practiceWarningAt,
   sortPractices,
   toJstDate,
   warningCard,
@@ -18,14 +18,14 @@ import {
 import type { Ctx } from './ports';
 import { groupLink, remindGroups } from './practices';
 
-/** 前日のお知らせを送る、開始の何時間前か */
-const DAY_BEFORE_MS = 24 * 60 * 60 * 1000;
+/** 1日の長さ。回答変更サマリーを初めて送るとき、どこまでさかのぼるか */
+const DAY_MS = 24 * 60 * 60 * 1000;
 
 /**
  * 毎時実行。
  * - 日付を過ぎた練習を「終了」にする（参加リンクも無効になる）
  * - キャンセル期限前警告：警告時刻を過ぎ、参加人数が最低人数に届いていない練習を予約者に知らせる（グループに再募集できる）
- * - リマインドカード：開始の24時間前になった練習を、募集済のグループに知らせる
+ * - リマインドカード：手で決めた日時（なければ開始の24時間前）になった練習を、募集済のグループに知らせる
  * - グループ名をLINE側の名前にそろえる
  */
 export function hourlyJob(ctx: Ctx): void {
@@ -44,10 +44,8 @@ export function hourlyJob(ctx: Ctx): void {
         continue;
       }
       if (p.warned) continue;
-      const rule = findCancelRule(settings.cancelRules, p.studio);
-      if (!rule) continue;
-      const warnAt = cancelWarningAt(p.date, rule);
-      if (now < warnAt) continue;
+      const warnAt = practiceWarningAt(p, settings.cancelRules);
+      if (!warnAt || now < warnAt) continue;
       ctx.store.savePractice({ ...p, warned: true });
       // 警告時刻を過ぎてから入った予約には出さない
       if (new Date(p.createdAt) >= warnAt) continue;
@@ -59,11 +57,11 @@ export function hourlyJob(ctx: Ctx): void {
       }
     }
 
-    // 前日のお知らせ：送る時刻を過ぎたら一度だけ送る。始まったあとや、時刻を過ぎてから登録・募集したものには送らない
+    // リマインドカード：送る時刻を過ぎたら一度だけ送る。始まったあとや、時刻を過ぎてから登録・募集したものには送らない
     for (const p of ctx.store.practices()) {
       if (!isActive(p) || p.reminded) continue;
       const start = jstDateTime(p.date, p.start);
-      const remindAt = new Date(start.getTime() - DAY_BEFORE_MS);
+      const remindAt = practiceRemindAt(p);
       if (now < remindAt) continue;
       ctx.store.savePractice({ ...p, reminded: true });
       if (now >= start || new Date(p.createdAt) >= remindAt) continue;
@@ -107,7 +105,7 @@ export const DEFAULT_SUMMARY_TIME = '12:00';
  */
 export function sendDailyAnswerSummaries(ctx: Ctx, now: Date, today: string): void {
   const nowIso = now.toISOString();
-  const fallbackSince = new Date(now.getTime() - DAY_BEFORE_MS).toISOString();
+  const fallbackSince = new Date(now.getTime() - DAY_MS).toISOString();
   const pushes: { to: string; message: LineMessage }[] = [];
 
   ctx.withLock(() => {
@@ -161,7 +159,7 @@ export function sendDailyAnswerSummaries(ctx: Ctx, now: Date, today: string): vo
 }
 
 /**
- * 前日のお知らせを、募集済のグループに送る。どのグループにも送れなかったときは、次の回で送り直せるよう印を戻す。
+ * リマインドカードを、募集済のグループに送る。どのグループにも送れなかったときは、次の回で送り直せるよう印を戻す。
  * 参加人数は送る時点のもの
  */
 function sendDayBefore(ctx: Ctx, p: Practice): void {

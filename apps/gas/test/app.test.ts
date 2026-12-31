@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { handleApi } from '../src/app/api';
 import { backfillGroupMembers, remindGroups } from '../src/app/practices';
 import { DEFAULT_FEES, TEST_MEMBER_ID, deriveIcsKey, maskJoinGuestId } from '@studio-attendance/shared';
-import { INITIAL_SETTINGS, rowsToSettings, settingsToRows, toCell } from '../src/app/schema';
+import { INITIAL_SETTINGS, practiceToRow, rowToPractice, rowsToSettings, settingsToRows, toCell } from '../src/app/schema';
 import { buildPracticeIcs, handleJoin } from '../src/app/join';
 import { readerSystemPrompt, readerUserPrompt } from '../src/app/prompt';
 import { route } from '../src/app/router';
@@ -861,6 +861,85 @@ describe('リマインドカード', () => {
     t.clock.now = new Date('2026-10-20T10:00:00Z');
     hourlyJob(t.ctx);
     expect(t.line.pushes).toHaveLength(0);
+  });
+});
+
+describe('キャンセル期限とリマインドを予約情報ごとに決める', () => {
+  const create = (over: Record<string, unknown> = {}) => {
+    const t = setup();
+    t.clock.now = new Date('2026-10-12T00:00:00Z');
+    handleApi(t.ctx, { userId: BOOKER }, 'createPractices', { items: [{ ...reservation, max: null, min: null, memo: '', ...over }], groups: [G1] } as any);
+    t.line.pushes = [];
+    return t;
+  };
+  const at = (t: ReturnType<typeof setup>, iso: string) => {
+    t.clock.now = new Date(iso);
+    hourlyJob(t.ctx);
+    return t.line.pushes.length;
+  };
+  const edit = (t: ReturnType<typeof setup>, patch: Record<string, unknown>) => handleApi(t.ctx, { userId: BOOKER }, 'updatePractice', { id: PID, patch } as any);
+
+  it('リマインドは指定した日時に一度だけ送り、開始の24時間前には送らない', () => {
+    const t = create({ remindAt: '2026-10-21 08:00', cancelAt: '2026-10-13 09:00' });
+    t.store.p[0].warned = true;
+    expect(at(t, '2026-10-20T10:00:00Z')).toBe(0); // 24時間前
+    expect(at(t, '2026-10-20T22:59:00Z')).toBe(0);
+    expect(at(t, '2026-10-20T23:00:00Z')).toBe(1); // 10/21 8:00 JST
+    expect(t.line.pushes[0].to).toBe(G1);
+    expect(at(t, '2026-10-21T00:00:00Z')).toBe(1);
+  });
+
+  it('送ったあとでこれからの日時に変えるともう一度送る。日時を変えない編集では送らない', () => {
+    const t = create({ remindAt: '2026-10-15 08:00' });
+    expect(at(t, '2026-10-14T23:00:00Z')).toBe(1);
+    edit(t, { memo: 'メモだけ', remindAt: '2026-10-15 08:00' });
+    expect(at(t, '2026-10-15T00:00:00Z')).toBe(1);
+    edit(t, { remindAt: '2026-10-15 12:00' });
+    expect(at(t, '2026-10-15T02:00:00Z')).toBe(1);
+    expect(at(t, '2026-10-15T03:00:00Z')).toBe(2);
+  });
+
+  it('キャンセル期限前のお知らせは、指定した期限の24時間前に送る。決まりのないスタジオでも送る', () => {
+    const t = create({ cancelAt: '2026-10-19 12:00' });
+    t.store.s.cancelRules = [];
+    expect(at(t, '2026-10-16T01:00:00Z')).toBe(0); // 決まりでの警告時刻
+    expect(at(t, '2026-10-18T03:00:00Z')).toBe(1); // 10/18 12:00 JST
+    expect(t.line.pushes[0].to).toBe(BOOKER);
+    // 期限を延ばしたら、新しい期限の前にもう一度知らせる
+    edit(t, { cancelAt: '2026-10-20 18:00' });
+    expect(t.store.p[0].warned).toBe(false);
+  });
+
+  it('開始より後・過ぎたリマインド・範囲の外の数値は受け付けず、1件も登録しない', () => {
+    const t = create();
+    expect(() => edit(t, { cancelAt: '2026-10-21 19:00' })).toThrow('キャンセル期限は開始時刻より前');
+    expect(() => edit(t, { remindAt: '2026-10-22 08:00' })).toThrow('リマインドは開始時刻より前');
+    expect(() => edit(t, { remindAt: '2026-10-11 08:00' })).toThrow('これからの日時');
+    expect(() => edit(t, { cancelAt: 'あした' })).toThrow('日時を入力');
+    expect(() => edit(t, { max: 3, min: 5 })).toThrow('最低人数が不正な値です（上限人数より多い）');
+    expect(() => edit(t, { fee: 1000000 })).toThrow('スタジオ代が不正な値です');
+    expect(() => create({ remindAt: '2026-10-11 08:00' })).toThrow('これからの日時');
+    expect(() => create({ max: 201 })).toThrow('上限人数が不正な値です');
+    edit(t, { cancelAt: '2026-10-19 12:00' });
+    edit(t, { cancelAt: null });
+    expect(t.store.p[0].cancelAt).toBeNull();
+  });
+
+  it('もとの値が範囲の外の予約情報も、数値に触らない編集は保存でき、値は変わらない', () => {
+    const t = create();
+    Object.assign(t.store.p[0], { min: 5, max: 3, feeOverride: 9000, remindAt: '2026-10-22 08:00' });
+    edit(t, { memo: '持ち物', end: '21:30' });
+    expect(t.store.p[0]).toMatchObject({ memo: '持ち物', end: '21:30', min: 5, max: 3, feeOverride: 9000 });
+    expect(() => edit(t, { max: 4 })).toThrow('最低人数が不正な値です');
+  });
+
+  it('シートの行にして読み戻せる。手で書き直した日時も読み、読めないものは自動にする', () => {
+    const t = create({ cancelAt: '2026-10-19 12:00', remindAt: '2026-10-21 08:00' });
+    const row = practiceToRow(t.store.p[0]);
+    expect(rowToPractice(row)).toMatchObject({ cancelAt: '2026-10-19 12:00', remindAt: '2026-10-21 08:00' });
+    expect(rowToPractice({ ...row, 'キャンセル期限(指定)': '2026/10/9 9:00', 'リマインド日時(指定)': '前日' })).toMatchObject({ cancelAt: '2026-10-09 09:00', remindAt: null });
+    delete row['キャンセル期限(指定)'];
+    expect(rowToPractice(row).cancelAt).toBeNull(); // 列を足す前の行
   });
 });
 

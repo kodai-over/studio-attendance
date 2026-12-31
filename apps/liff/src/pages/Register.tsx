@@ -1,6 +1,11 @@
 import { useEffect, useState } from 'preact/hooks';
-import { addDays, defaultFee, durationLabel, endAfterStart, labelDate, MAX_SCREENSHOTS, skippedNote, toJstDate, type DraftItemKind, type NewPracticeInput, type Reservation } from '@studio-attendance/shared';
+import { addDays, defaultFee, durationLabel, endAfterStart, labelDate, MAX_SCREENSHOTS, skippedNote, timingError, toJstDate, type DraftItemKind, type NewPracticeInput, type Reservation } from '@studio-attendance/shared';
 import { api } from '../api';
+import { CancelAtField, RemindAtField, shiftDateTime } from '../components/Timing';
+import { NumberField } from '../components/NumberField';
+import { NUMBER_RULES, parseNumber } from '@studio-attendance/shared';
+import { numberErrorMessage, practiceNumberErrors } from '../components/numberLogic';
+import { DateKey, PickField, TimeField } from '../components/Pick';
 import { RoomInfo, RoomSelect, StudioSelect } from '../components/StudioRoom';
 import { appBaseUrl, shareLink } from '../liff';
 import { buildSummaryAnswerShareData, filterAvailableGroups, initialRegisterDate } from './recruitLogic';
@@ -17,6 +22,9 @@ interface FormRow {
   max: string;
   min: string;
   memo: string;
+  /** 手で決めたキャンセル期限・リマインドの日時（空なら自動） */
+  cancelAt: string;
+  remindAt: string;
   kind?: DraftItemKind | 'incomplete';
   /** スタジオ代を標準料金から自動で入れた（手で直したら false） */
   feeAuto?: boolean;
@@ -37,10 +45,24 @@ const emptyRow = (over: Partial<Omit<FormRow, 'key'>> = {}): FormRow => ({
   max: '',
   min: '',
   memo: '',
+  cancelAt: '',
+  remindAt: '',
   groups: [],
   ...over,
   key: ++seq,
 });
+/** 最後の予約情報を写して1週間後にしたもの。手で決めた日時も1週間ずらす */
+const nextWeek = (last?: FormRow): FormRow => {
+  const date = last?.date ? addDays(last.date, 7) : '';
+  return emptyRow({
+    ...last,
+    kind: undefined,
+    parts: undefined,
+    date,
+    cancelAt: shiftDateTime(last?.cancelAt ?? '', last?.date ?? '', date),
+    remindAt: shiftDateTime(last?.remindAt ?? '', last?.date ?? '', date),
+  });
+};
 const fromReservation = (r: Partial<Reservation>, kind: FormRow['kind'], groups: string[] = [], parts?: Reservation[]): FormRow =>
   emptyRow({ date: r.date ?? '', start: r.start ?? '', end: r.end ?? '', studio: r.studio ?? '', room: r.room ?? '', fee: r.fee != null ? String(r.fee) : '', kind, groups, parts });
 
@@ -124,7 +146,7 @@ export function RegisterPage({ draftId, recruit = false, date = null }: { draftI
         return r.parts.map((p, i) => {
           // 1つ目が既存の練習の延長なら、それは延長のまま（募集は送らない）
           const ext = i === 0 && r.kind === 'extension';
-          return { ...fromReservation(p, ext ? 'extension' : undefined, ext ? [] : r.groups), max: r.max, min: r.min, memo: r.memo };
+          return { ...fromReservation(p, ext ? 'extension' : undefined, ext ? [] : r.groups), max: r.max, min: r.min, memo: r.memo, cancelAt: r.cancelAt, remindAt: r.remindAt };
         });
       }),
     );
@@ -168,6 +190,11 @@ export function RegisterPage({ draftId, recruit = false, date = null }: { draftI
           : k === 'fee'
             ? { ...r, [k]: value, parts: undefined }
             : { ...r, [k]: value };
+        // 日付を変えたら、手で決めた日時も同じ日数だけずらす
+        if (k === 'date') {
+          next.cancelAt = shiftDateTime(r.cancelAt, r.date, value);
+          next.remindAt = shiftDateTime(r.remindAt, r.date, value);
+        }
         // 開始を変えたら、終了が開始の1時間後より前にならないようにそろえる
         if (k === 'start') next.end = endAfterStart(value, r.end);
         return k === 'fee' ? { ...next, feeAuto: false } : k === 'date' || k === 'start' || k === 'end' || k === 'room' ? autoFee(next) : next;
@@ -213,6 +240,8 @@ export function RegisterPage({ draftId, recruit = false, date = null }: { draftI
   };
 
   const submit = async (withLink = false) => {
+    const badNumber = rows.filter((r) => r.kind !== 'duplicate').map((r) => numberErrorMessage(practiceNumberErrors(r))).find(Boolean);
+    if (badNumber) return toast(badNumber, true);
     const items: NewPracticeInput[] = rows
       .filter((r) => r.kind !== 'duplicate')
       .map((r) => ({
@@ -221,13 +250,17 @@ export function RegisterPage({ draftId, recruit = false, date = null }: { draftI
         end: r.end,
         studio: r.studio.trim(),
         room: r.room.trim(),
-        fee: r.fee.trim() ? Number(r.fee) : null,
-        max: r.max.trim() ? Number(r.max) : null,
-        min: r.min.trim() ? Number(r.min) : null,
+        fee: parseNumber(r.fee, NUMBER_RULES.fee) ?? null,
+        max: parseNumber(r.max, NUMBER_RULES.people) ?? null,
+        min: parseNumber(r.min, NUMBER_RULES.people) ?? null,
         memo: r.memo,
+        cancelAt: r.cancelAt || null,
+        remindAt: r.remindAt || null,
         groups: !withLink && pickable(r) ? r.groups : [],
       }));
     if (items.length === 0) return toast('登録する予約情報がありません', true);
+    const wrong = items.filter((i) => i.date && i.start).map(timingError).find(Boolean);
+    if (wrong) return toast(wrong, true);
     if (!withLink && me.actAs === 'test' && recruiting && !confirm('確認用アカウント「admin」として、グループに共有します。よろしいですか？')) return;
     setPhase('saving');
     const res = await run(() => api('createPractices', { items, groups: [], draftId: draftId ?? undefined }));
@@ -317,56 +350,43 @@ export function RegisterPage({ draftId, recruit = false, date = null }: { draftI
                 )}
               </div>
               <div class="draft-pair">
-                <label class="field">
-                  <span>日付</span>
-                  <input type="date" value={r.date} onInput={(e) => update(r.key, 'date', e.currentTarget.value)} />
-                </label>
-                <div class="grid2">
-                  <label class="field">
-                    <span>開始</span>
-                    <input type="time" value={r.start} onInput={(e) => update(r.key, 'start', e.currentTarget.value)} />
-                  </label>
-                  <label class="field">
-                    <span>終了</span>
-                    <input type="time" value={r.end} onInput={(e) => update(r.key, 'end', e.currentTarget.value)} />
-                  </label>
+                <div class="pick-list">
+                  <PickField label="日付">
+                    <DateKey label="日付" value={r.date} onChange={(v) => update(r.key, 'date', v)} />
+                  </PickField>
+                  <TimeField label="開始" value={r.start} fallback="19:00" onChange={(v) => update(r.key, 'start', v)} />
+                  <TimeField label="終了" value={r.end} fallback="21:00" onChange={(v) => update(r.key, 'end', v)} />
                 </div>
-              </div>
-              <div class="draft-pair">
-                <div class="field">
-                  <span>スタジオ</span>
+                <div class="pick-list">
                   <StudioSelect
                     studios={me.settings.studios}
                     value={r.studio}
                     onChange={(v) => setRows((rs) => rs.map((x) => (x.key === r.key ? autoFee({ ...x, studio: v, room: v === x.studio ? x.room : '', kind: x.kind === 'incomplete' ? 'incomplete' : undefined, parts: undefined }) : x)))}
                   />
-                </div>
-                <div class="field">
-                  <span>部屋</span>
                   <RoomSelect key={r.studio} studios={me.settings.studios} studio={r.studio} value={r.room} onChange={(v) => update(r.key, 'room', v)} />
                 </div>
               </div>
               <RoomInfo studios={me.settings.studios} studio={r.studio} room={r.room} />
-              <label class="field">
-                <span>
-                  スタジオ代 ¥{r.feeAuto && r.fee !== '' && <span class="label" title="スタジオの料金表（曜日・時間帯）から計算">自動</span>}
-                </span>
-                <input type="number" inputMode="numeric" placeholder="円" value={r.fee} onInput={(e) => update(r.key, 'fee', e.currentTarget.value)} />
-              </label>
+              <NumberField
+                label="スタジオ代 ¥"
+                placeholder="円"
+                rule={NUMBER_RULES.fee}
+                value={r.fee}
+                onChange={(v) => update(r.key, 'fee', v)}
+                badge={r.feeAuto && r.fee !== '' && <span class="label" title="スタジオの料金表（曜日・時間帯）から計算">自動</span>}
+              />
               <details class="section-gap-bottom">
                 <summary class="more-summary">
                   <Icon name="plus" size={16} />
-                  人数・メモ
+                  人数・期限・リマインド・メモ
                 </summary>
                 <div class="grid2">
-                  <label class="field">
-                    <span>上限人数</span>
-                    <input type="number" inputMode="numeric" placeholder="なし" value={r.max} onInput={(e) => update(r.key, 'max', e.currentTarget.value)} />
-                  </label>
-                  <label class="field">
-                    <span>最低人数</span>
-                    <input type="number" inputMode="numeric" placeholder={`標準 ${me.settings.minDefault}人`} value={r.min} onInput={(e) => update(r.key, 'min', e.currentTarget.value)} />
-                  </label>
+                  <NumberField label="上限人数" placeholder="なし" rule={NUMBER_RULES.people} value={r.max} onChange={(v) => update(r.key, 'max', v)} error={practiceNumberErrors(r).max} />
+                  <NumberField label="最低人数" placeholder={`標準 ${me.settings.minDefault}人`} rule={NUMBER_RULES.people} value={r.min} onChange={(v) => update(r.key, 'min', v)} error={practiceNumberErrors(r).min} />
+                </div>
+                <div class="pick-list">
+                  <CancelAtField date={r.date} start={r.start} studio={r.studio} value={r.cancelAt} onChange={(v) => update(r.key, 'cancelAt', v)} />
+                  <RemindAtField date={r.date} start={r.start} value={r.remindAt} onChange={(v) => update(r.key, 'remindAt', v)} />
                 </div>
                 <label class="field">
                   <span>メモ</span>
@@ -392,7 +412,7 @@ export function RegisterPage({ draftId, recruit = false, date = null }: { draftI
         })}
       </div>
 
-      <button class="add-row" onClick={() => setRows([...rows, emptyRow({ ...rows.at(-1), kind: undefined, parts: undefined, date: rows.at(-1)?.date ? addDays(rows.at(-1)!.date, 7) : '' })])}>
+      <button class="add-row" onClick={() => setRows([...rows, nextWeek(rows.at(-1))])}>
         <Icon name="plus" size={18} />
         予約情報を追加
       </button>

@@ -22,6 +22,7 @@ function cellToString(header: string, v: unknown): string {
   if (v instanceof Date) {
     if (header === '日付') return Utilities.formatDate(v, TZ, 'yyyy-MM-dd');
     if (header === '開始' || header === '終了') return Utilities.formatDate(v, TZ, 'HH:mm');
+    if (header.endsWith('(指定)')) return Utilities.formatDate(v, TZ, 'yyyy-MM-dd HH:mm');
     return v.toISOString();
   }
   return v == null ? '' : String(v);

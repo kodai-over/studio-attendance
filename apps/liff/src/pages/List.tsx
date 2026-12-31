@@ -727,7 +727,7 @@ function NoticeSheet({
 }
 
 /** チケットの下の段。予約者とキャンセル期限 */
-export function TicketSub({ booker, date, studio }: { booker?: string | null; date: string; studio: string }) {
+export function TicketSub({ booker, date, studio, cancelAt }: { booker?: string | null; date: string; studio: string; cancelAt?: string | null }) {
   return (
     <div class="ticket-sub">
       {booker && (
@@ -736,7 +736,7 @@ export function TicketSub({ booker, date, studio }: { booker?: string | null; da
           {booker}
         </span>
       )}
-      <CancelDeadlineBadge date={date} studio={studio} />
+      <CancelDeadlineBadge date={date} studio={studio} cancelAt={cancelAt} />
     </div>
   );
 }
@@ -806,7 +806,7 @@ export function PracticeCard({
         {shortage > 0 && (
           <div class="min-short">最低人数まであと{shortage}人</div>
         )}
-        <TicketSub booker={v.bookerName} date={p.date} studio={p.studio} />
+        <TicketSub booker={v.bookerName} date={p.date} studio={p.studio} cancelAt={p.cancelAt} />
       </button>
       {onAnswer && <RsvpButtons value={v.myAnswer} status={p.status} busy={busy} onAnswer={onAnswer} onClear={onClear} onBlocked={handleBlocked} />}
       {detail}

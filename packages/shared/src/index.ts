@@ -1,5 +1,6 @@
 export * from './types';
 export * from './dates';
+export * from './numbers';
 export * from './practice';
 export * from './studios';
 export * from './permissions';

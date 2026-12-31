@@ -2,7 +2,7 @@
  * スプレッドシートの4シートの列と、行⇄データの変換。
  * 列は見出し名で引くので、管理者が列を並べ替えても動く。
  */
-import { DEFAULT_FEES, DEFAULT_STUDIOS, formatFeeValue, isAnswer, parseFeeValue, type Attendance, type Feedback, type Member, type Practice, type Settings, type StudioDef } from '@studio-attendance/shared';
+import { DEFAULT_FEES, DEFAULT_STUDIOS, formatFeeValue, isAnswer, parseFeeValue, splitDateTime, type Attendance, type Feedback, type Member, type Practice, type Settings, type StudioDef } from '@studio-attendance/shared';
 
 export type Row = Record<string, string>;
 
@@ -19,6 +19,7 @@ export const SHEETS = {
     headers: [
       '練習ID', '日付', '開始', '終了', 'スタジオ', '部屋', '料金', '予約者', '予約者名', '上限人数', '最低人数',
       'メモ', '状態', '送り先グループ', '参加キー', '1人料金(調整)', '警告送信済', '前日通知済', '登録日時',
+      'キャンセル期限(指定)', 'リマインド日時(指定)',
     ],
   },
   attendance: {
@@ -42,6 +43,13 @@ export const SHEETS = {
 const list = (s: string) => s.split(',').map((x) => x.trim()).filter(Boolean);
 const numOrNull = (s: string) => (s.trim() === '' || !Number.isFinite(Number(s)) ? null : Number(s));
 
+/** シートの日時。手で '2027/1/18 9:00' のように直されていても読む。読めなければ指定なし（自動）にする */
+const dateTimeOrNull = (s: string): string | null => {
+  const m = s.trim().match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})\s+(\d{1,2}:\d{2})(?::\d{2})?$/);
+  const at = m && splitDateTime(`${m[1]}-${m[2].padStart(2, '0')}-${m[3].padStart(2, '0')} ${m[4]}`);
+  return at ? `${at.date} ${at.time}` : null;
+};
+
 export function rowToPractice(r: Row): Practice {
   return {
     id: r['練習ID'],
@@ -62,6 +70,8 @@ export function rowToPractice(r: Row): Practice {
     warned: (r['警告送信済'] ?? '') !== '',
     reminded: (r['前日通知済'] ?? '') !== '',
     createdAt: r['登録日時'] ?? '',
+    cancelAt: dateTimeOrNull(r['キャンセル期限(指定)'] ?? ''),
+    remindAt: dateTimeOrNull(r['リマインド日時(指定)'] ?? ''),
   };
 }
 
@@ -85,6 +95,8 @@ export function practiceToRow(p: Practice, bookerName?: string): Row {
     警告送信済: p.warned ? '済' : '',
     前日通知済: p.reminded ? '済' : '',
     登録日時: p.createdAt,
+    'キャンセル期限(指定)': p.cancelAt ?? '',
+    'リマインド日時(指定)': p.remindAt ?? '',
   };
   if (bookerName !== undefined) row['予約者名'] = bookerName;
   return row;

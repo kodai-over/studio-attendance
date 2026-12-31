@@ -1,3 +1,5 @@
+import { NumberField, NumberValueInput } from '../components/NumberField';
+import { NUMBER_ERROR, NUMBER_RULES, parseNumber } from '@studio-attendance/shared';
 import { useEffect, useState } from 'preact/hooks';
 import { DEFAULT_STUDIOS, isAdmin, yen, type ActAs, type CancelRule, type FeeDays, type FeeRule, type Member, type Role, type StudioDef } from '@studio-attendance/shared';
 import { api, setActAs } from '../api';
@@ -300,7 +302,7 @@ type AdminTab = 'members' | 'studios' | 'fees';
 
 /** 管理画面（タブ整理版） */
 export function AdminPage() {
-  const { me, setMe } = useApp();
+  const { me, setMe, toast } = useApp();
   const [members, setMembers] = useState<Member[] | null>(null);
   const [tab, setTab] = useState<AdminTab>('members');
   const [run, busy] = useRunner();
@@ -332,8 +334,15 @@ export function AdminPage() {
   };
 
   const saveSettings = async () => {
+    // どのタブから保存しても全部が送られるので、不正な値が1つでもあれば止める
+    const bad =
+      fees.some((f) => Number.isNaN(f.fee)) ? '30分あたり' :
+      rules.some((r) => Number.isNaN(r.daysBefore)) ? 'キャンセル期限の「何日前」' :
+      parseNumber(minDefault, NUMBER_RULES.minDefault) === undefined ? '最低人数の標準値' :
+      parseNumber(roundUnit, NUMBER_RULES.roundUnit) === undefined ? '割り勘の切り上げ単位' : null;
+    if (bad) return toast(`${bad}が${NUMBER_ERROR}`, true);
     const settings = await run(
-      () => api('updateSettings', { studios, fees, cancelRules: rules, minDefault: Number(minDefault), roundUnit: Number(roundUnit) }),
+      () => api('updateSettings', { studios, fees, cancelRules: rules, minDefault: parseNumber(minDefault, NUMBER_RULES.minDefault)!, roundUnit: parseNumber(roundUnit, NUMBER_RULES.roundUnit)! }),
       '設定を保存しました',
     );
     if (settings) {
@@ -497,7 +506,7 @@ export function AdminPage() {
                                 {f.days || '毎日'} {f.from && f.to ? `${f.from}–${f.to}` : '終日'}
                               </span>
                             </span>
-                            <span class="fee">{yen(f.fee)}</span>
+                            <span class="fee">{Number.isNaN(f.fee) ? '—' : yen(f.fee)}</span>
                             <Icon name="chevron" size={16} />
                           </summary>
                           <div class="menu-item">
@@ -520,7 +529,7 @@ export function AdminPage() {
                               </label>
                               <label class="field">
                                 <span>30分あたり ¥</span>
-                                <input type="number" inputMode="numeric" value={f.fee} onInput={(e) => setFee(i, { fee: Number(e.currentTarget.value) })} />
+                                <NumberValueInput rule={NUMBER_RULES.unitFee} value={f.fee} onChange={(fee) => setFee(i, { fee })} />
                               </label>
                               <label class="field">
                                 <span>開始</span>
@@ -578,13 +587,15 @@ export function AdminPage() {
                   value={r.studio}
                   onInput={(e) => setRules(rules.map((x, j) => (j === i ? { ...x, studio: e.currentTarget.value } : x)))}
                 />
-                <input
-                  type="number"
-                  placeholder="日前"
-                  aria-label="何日前"
-                  value={r.daysBefore}
-                  onInput={(e) => setRules(rules.map((x, j) => (j === i ? { ...x, daysBefore: Number(e.currentTarget.value) } : x)))}
-                />
+                <div>
+                  <NumberValueInput
+                    rule={NUMBER_RULES.daysBefore}
+                    placeholder="日前"
+                    aria-label="何日前"
+                    value={r.daysBefore}
+                    onChange={(daysBefore) => setRules(rules.map((x, j) => (j === i ? { ...x, daysBefore } : x)))}
+                  />
+                </div>
                 <input
                   type="time"
                   aria-label="時刻"
@@ -602,14 +613,8 @@ export function AdminPage() {
           <div class="sec-head">共通ルール</div>
           <section class="card">
             <div class="grid2">
-              <label class="field">
-                <span>最低人数の標準値</span>
-                <input type="number" value={minDefault} onInput={(e) => setMinDefault(e.currentTarget.value)} />
-              </label>
-              <label class="field">
-                <span>割り勘の切り上げ単位（円）</span>
-                <input type="number" value={roundUnit} onInput={(e) => setRoundUnit(e.currentTarget.value)} />
-              </label>
+              <NumberField label="最低人数の標準値" rule={NUMBER_RULES.minDefault} value={minDefault} onChange={setMinDefault} />
+              <NumberField label="割り勘の切り上げ単位（円）" rule={NUMBER_RULES.roundUnit} value={roundUnit} onChange={setRoundUnit} />
             </div>
           </section>
 
