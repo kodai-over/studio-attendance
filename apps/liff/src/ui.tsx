@@ -327,6 +327,17 @@ export function TopBar({
   );
 }
 
+/** 割合の輪。中に数字を出し、値が変わると輪がなめらかに伸びる */
+export const ProgressRing = ({ percent }: { percent: number }) => (
+  <span class="ring" role="img" aria-label={`${percent}%`}>
+    <svg viewBox="0 0 48 48" aria-hidden="true">
+      <circle cx="24" cy="24" r="21" />
+      {percent > 0 && <circle class="value" cx="24" cy="24" r="21" pathLength={100} stroke-dasharray={`${percent} 100`} />}
+    </svg>
+    <b>{percent}%</b>
+  </span>
+);
+
 /** 画面上部の文字タブ（下線と縦の区切りだけで切り替える） */
 export function Tabs<K extends string>({ items, value, onChange }: { items: { key: K; label: string; count?: number }[]; value: K; onChange: (k: K) => void }) {
   return (
@@ -499,6 +510,7 @@ export function NavBar() {
   ];
   const active = resolveActiveNavKey(path);
   const hidden = useHideOnScroll();
+  // 下にスクロールしている間、メニューは小さく縮めて残す（いつでも移れるように）。
   // 上のバーや予定のタブも同じ合図で動かすため、画面全体に印を付ける
   useEffect(() => {
     if (hidden) document.documentElement.dataset.chrome = 'hidden';
@@ -506,14 +518,14 @@ export function NavBar() {
   }, [hidden]);
   useEffect(() => () => void delete document.documentElement.dataset.chrome, []);
   return (
-    <nav class={`navbar${hidden ? ' is-hidden' : ''}`}>
+    <nav class={`navbar${hidden ? ' is-compact' : ''}`}>
       {items.map((it) => (
         <button aria-current={active === it.key ? 'page' : undefined} onClick={() => go(it.to)}>
           <span class="nav-icon">
             <Icon name={it.icon} size={24} />
             {it.badge != null && it.badge > 0 && <span class="count-badge">{it.badge}</span>}
           </span>
-          <span>{it.label}</span>
+          <span class="nav-label">{it.label}</span>
         </button>
       ))}
     </nav>
@@ -557,6 +569,7 @@ export function RsvpButtons({
   onBlocked,
   busy,
   solo,
+  labels,
 }: {
   value: Answer | null;
   status: string;
@@ -568,6 +581,8 @@ export function RsvpButtons({
   busy?: boolean;
   /** チケットの外に単独で置く（大きなボタンにする） */
   solo?: boolean;
+  /** 記号の横に「行く」などの名前も出す（場所に余裕のある詳細・参加リンクの画面） */
+  labels?: boolean;
 }) {
   const closed = status === '中止' || status === '終了';
   const full = status === '満員' && value !== '行く';
@@ -596,6 +611,7 @@ export function RsvpButtons({
             <span class="mark" aria-hidden="true">
               {ANSWER_MARK[a]}
             </span>
+            {labels && <span aria-hidden="true">{ANSWER_LABEL[a]}</span>}
           </button>
         );
       })}
@@ -614,13 +630,16 @@ export const Avatar = ({ name, guest }: { name: string; guest?: boolean }) => (
 export function Pass({
   date,
   time,
+  duration,
   status,
   fields,
 }: {
   date: string;
   time?: string;
+  /** 利用時間（例: 2時間） */
+  duration?: string;
   status: string;
-  fields: { label: string; value: ComponentChildren; note?: string | null; wide?: boolean }[];
+  fields: { label: string; value: ComponentChildren; note?: ComponentChildren; wide?: boolean }[];
 }) {
   const [, m, d] = date.split('-').map(Number);
   const dayClass = dayClassOf(date);
@@ -629,7 +648,12 @@ export function Pass({
       <div class="pass-head">
         <h2 class="pass-date">
           {m}月{d}日<span class={`w ${dayClass}`}>({weekday(date)})</span>
-          {time && <span class="pass-time">{time}</span>}
+          {time && (
+            <span class="pass-time">
+              {time}
+              {duration && <span class="duration">{duration}</span>}
+            </span>
+          )}
         </h2>
         <StatusBadge v={{ practice: { status } }} />
       </div>
@@ -693,7 +717,7 @@ export function CancelDeadlineBadge({ date, studio }: { date: string; studio: st
 
   return (
     <span class={`deadline${shown.tone === 'normal' ? '' : ` is-${shown.tone}`}`}>
-      <Icon name="clock" size={13} />
+      {shown.tone === 'soon' && <Icon name="clock" size={13} />}
       <span>{shown.text}</span>
     </span>
   );

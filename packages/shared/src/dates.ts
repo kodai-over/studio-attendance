@@ -141,3 +141,12 @@ export function isHolidayOrWeekend(date: string): boolean {
   const w = weekday(date);
   return w === '土' || w === '日' || isHoliday(date);
 }
+
+/** 開始から終了までの長さ（例: 2時間、1時間30分、45分） */
+export function durationLabel(start: string, end: string): string {
+  const total = minutes(end) - minutes(start);
+  if (!(total > 0)) return '';
+  const h = Math.floor(total / 60);
+  const m = total % 60;
+  return `${h > 0 ? `${h}時間` : ''}${m > 0 ? `${m}分` : ''}`;
+}

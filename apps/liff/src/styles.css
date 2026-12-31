@@ -185,9 +185,12 @@ a {
   box-shadow: 0 0.5px 0 transparent;
   transition: box-shadow 0.2s, transform 0.28s cubic-bezier(0.2, 0.8, 0.2, 1);
 }
-/* 下にスクロールしている間は、上のバーと下のナビを画面の外へ隠す */
+/* 下にスクロールしている間は、上のバーを画面の外へ隠す（下のメニューは小さく縮めて残す） */
 :root[data-chrome='hidden'] .topbar {
   transform: translateY(-100%);
+}
+.topbar:not(.has-large) {
+  margin-bottom: var(--sp-3);
 }
 .topbar.scrolled {
   box-shadow: 0 0.5px 0 var(--separator);
@@ -228,12 +231,13 @@ a {
 }
 .recruit-actions {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: var(--sp-2);
-  margin-bottom: var(--sp-3);
+  margin-bottom: var(--sp-4);
 }
 .recruit-actions .btn {
   width: 100%;
+  padding: 0 var(--sp-2);
 }
 .large-head {
   display: flex;
@@ -318,10 +322,11 @@ a {
   border-radius: var(--r-sm);
   background: var(--surface-2);
 }
+/* 高さは 40px、外側の余白と合わせて 44px 押せる */
 .tabs button {
   flex: 1;
   min-width: 0;
-  min-height: 32px;
+  min-height: 40px;
   padding: var(--sp-1) var(--sp-1);
   border: 0;
   border-radius: calc(var(--r-sm) - 2px);
@@ -379,6 +384,7 @@ a {
   user-select: none;
 }
 .chip[aria-pressed='true'],
+.chip[aria-selected='true'],
 .chip.active,
 .chip:has(input:checked) {
   background: var(--accent);
@@ -418,13 +424,9 @@ a {
   box-shadow: 0 -0.5px 0 var(--separator);
   backdrop-filter: saturate(1.8) blur(20px);
   -webkit-backdrop-filter: saturate(1.8) blur(20px);
-  transition: transform 0.28s cubic-bezier(0.2, 0.8, 0.2, 1);
-}
-/* 下にスクロールしている間は画面の外へ隠す */
-.navbar.is-hidden {
-  transform: translateY(calc(100% + 1px));
 }
 .navbar button {
+  position: relative;
   flex: 1;
   min-width: 0;
   display: flex;
@@ -436,7 +438,7 @@ a {
   border: 0;
   border-radius: var(--r-sm);
   background: transparent;
-  color: var(--text-3);
+  color: var(--text-2);
   font-size: var(--fs-2xs);
   font-weight: 600;
   white-space: nowrap;
@@ -444,6 +446,9 @@ a {
 }
 .navbar button[aria-current='page'] {
   color: var(--text);
+}
+.nav-label {
+  transition: opacity 0.2s;
 }
 .nav-icon {
   position: relative;
@@ -469,9 +474,6 @@ a {
     border-radius: var(--r-full);
     box-shadow: 0 0 0 0.5px var(--separator), var(--shadow);
   }
-  :root:is([data-client='line'], [data-client='app']) .navbar.is-hidden {
-    transform: translate(-50%, calc(100% + 16px + env(safe-area-inset-bottom)));
-  }
   :root:is([data-client='line'], [data-client='app']) .navbar button {
     border-radius: var(--r-full);
   }
@@ -480,6 +482,44 @@ a {
   }
   :root:is([data-client='line'], [data-client='app']) .toast {
     bottom: calc(100px + env(safe-area-inset-bottom));
+  }
+  /* 下にスクロールしている間は、小さな丸いメニューに縮める。今いる画面だけ名前を残す */
+  .navbar {
+    inset-inline: auto;
+    left: 50%;
+    width: 100%;
+    transform: translateX(-50%);
+    transition: width 0.28s cubic-bezier(0.2, 0.8, 0.2, 1), bottom 0.28s cubic-bezier(0.2, 0.8, 0.2, 1), border-radius 0.28s;
+  }
+  :root .navbar.is-compact {
+    bottom: calc(var(--sp-3) + env(safe-area-inset-bottom));
+    width: 248px;
+    padding: var(--sp-1);
+    border-radius: var(--r-full);
+    box-shadow: 0 0 0 0.5px var(--separator), var(--shadow);
+  }
+  .navbar.is-compact button {
+    flex-direction: row;
+    gap: 6px;
+    min-height: 44px;
+    padding: 0 var(--sp-2);
+    border-radius: var(--r-full);
+  }
+  /* 件数の丸が、横に並んだ名前に重ならないようにあける */
+  .navbar.is-compact .nav-icon:has(.count-badge) {
+    margin-right: var(--sp-2);
+  }
+  .navbar.is-compact button[aria-current='page'] {
+    flex: 2;
+    background: var(--surface-2);
+  }
+  /* 名前は見えなくしても、読み上げには残す */
+  .navbar.is-compact button:not([aria-current='page']) .nav-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    opacity: 0;
   }
 }
 
@@ -687,10 +727,16 @@ a {
 .time .my-answer {
   margin-left: auto;
 }
+.duration {
+  color: var(--text-2);
+  font-size: var(--fs-xs);
+  font-weight: 400;
+  white-space: nowrap;
+}
 .place {
   overflow: hidden;
-  font-size: var(--fs-sm);
-  color: var(--text-2);
+  font-size: var(--fs-md);
+  color: var(--text);
   white-space: nowrap;
   text-overflow: ellipsis;
 }
@@ -739,10 +785,6 @@ a {
   font-size: var(--fs-xs);
   font-weight: 600;
 }
-.ticket-groups .unrecruited-label {
-  color: var(--text-3);
-  font-size: var(--fs-xs);
-}
 .deadline {
   display: inline-flex;
   align-items: center;
@@ -774,8 +816,18 @@ a {
   font-variant-numeric: tabular-nums;
 }
 .fee-per {
+  /* 全角の閉じかっこの右の空きを詰めて、金額の右端をそろえる */
+  margin-right: -0.5em;
   color: var(--text-2);
   font-size: var(--fs-xs);
+}
+
+/* 最低人数に届いていないときだけ出す、残り人数 */
+.min-short {
+  margin-top: 2px;
+  color: var(--warning);
+  font-size: var(--fs-xs);
+  font-weight: 600;
 }
 
 /* 自分の回答（一覧・詳細） */
@@ -818,10 +870,10 @@ a {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-height: 34px;
+  min-height: 44px;
   border: 0;
   background: transparent;
-  color: var(--text-3);
+  color: var(--text-2);
 }
 .rsvp button + button {
   box-shadow: -0.5px 0 0 var(--separator);
@@ -877,17 +929,18 @@ a {
 }
 /* チケットの外（参加リンク）では、大きな丸いボタン3つにする */
 .rsvp.solo {
-  justify-content: center;
-  gap: var(--sp-4);
+  gap: var(--sp-2);
   box-shadow: none;
 }
 .rsvp.solo button {
-  flex: none;
-  width: 64px;
-  height: 64px;
-  border-radius: 50%;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--sp-1);
+  min-height: 76px;
+  border-radius: var(--r-md);
   background: var(--surface);
-  color: var(--text-2);
+  color: var(--text);
+  font-size: var(--fs-sm);
   box-shadow: none;
 }
 .rsvp.solo .mark {
@@ -916,7 +969,8 @@ a {
 }
 .pass-head {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
+  justify-content: space-between;
   gap: var(--sp-2);
   margin: var(--sp-1) 0 var(--sp-4);
 }
@@ -937,10 +991,15 @@ a {
   color: var(--text-2);
 }
 .pass-time {
-  margin-left: var(--sp-3);
+  flex-basis: 100%;
+  margin-top: var(--sp-1);
   font-size: var(--fs-xl);
   font-weight: 600;
   color: var(--text);
+}
+.pass-time .duration {
+  margin-left: var(--sp-2);
+  font-size: var(--fs-sm);
 }
 .pass-date .w.sat {
   color: var(--sat);
@@ -1013,7 +1072,6 @@ a {
   align-items: center;
   gap: var(--sp-2);
   margin: var(--sp-8) 0 var(--sp-2);
-  padding: 0 var(--sp-1);
   scroll-margin-top: calc(var(--bar-h) + var(--sp-2));
   font-size: var(--fs-sm);
   font-weight: 400;
@@ -1024,7 +1082,6 @@ a {
 }
 .sec-head.big {
   margin-bottom: var(--sp-3);
-  padding: 0;
   font-size: var(--fs-xl);
   font-weight: 700;
   color: var(--text);
@@ -1088,6 +1145,15 @@ a {
   background: transparent;
   color: var(--text-2);
 }
+/* 見た目は小さいまま、押せる範囲を広げる */
+.person .x {
+  position: relative;
+}
+.person .x::after {
+  content: '';
+  position: absolute;
+  inset: -10px;
+}
 .dim .person {
   color: var(--text-2);
 }
@@ -1149,6 +1215,28 @@ a {
   color: var(--text-2);
   font-size: var(--fs-sm);
   white-space: nowrap;
+}
+.row-title,
+.row-sub {
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.row-sub {
+  color: var(--text-2);
+  font-size: var(--fs-xs);
+}
+/* 料金表：スタジオの下に並ぶ料金ルール */
+.fee-rules {
+  padding-left: var(--sp-4);
+}
+.fee-rules > details > .menu-row {
+  padding-left: 0;
+  box-shadow: inset 0 0.5px 0 0 var(--separator);
+}
+.fee-rules > details > .menu-item {
+  padding-left: 0;
 }
 .menu-row > .icon:last-child {
   color: var(--text-3);
@@ -1224,8 +1312,8 @@ details[open] > summary.menu-row > .icon:last-child {
   color: var(--on-accent);
 }
 .btn.plain {
-  min-height: 32px;
-  padding: 0 var(--sp-1);
+  min-height: 44px;
+  padding: 0;
   background: transparent;
   color: var(--text-2);
   font-weight: 400;
@@ -1234,10 +1322,14 @@ details[open] > summary.menu-row > .icon:last-child {
   color: var(--danger);
 }
 .btn.small {
-  min-height: 32px;
+  min-height: 36px;
   padding: 0 var(--sp-3);
   border-radius: var(--r-sm);
   font-size: var(--fs-sm);
+}
+.btn.plain.small {
+  min-width: 44px;
+  padding: 0;
 }
 .btn.block {
   width: 100%;
@@ -1258,6 +1350,7 @@ details[open] > summary.menu-row > .icon:last-child {
   min-width: 0;
 }
 .card .chip:not([aria-pressed='true']):not(.active):not(:has(input:checked)),
+.menu-item .chip:not([aria-pressed='true']):not(.active):not(:has(input:checked)),
 .draft .chip:not([aria-pressed='true']):not(.active),
 .card .btn:not(.primary):not(.plain),
 .menu-item .btn:not(.primary):not(.plain),
@@ -1272,7 +1365,7 @@ details[open] > summary.menu-row > .icon:last-child {
   margin-top: var(--sp-2);
 }
 .field-label {
-  margin: var(--sp-4) 0 var(--sp-2) var(--sp-1);
+  margin: var(--sp-4) 0 var(--sp-2);
   font-size: var(--fs-sm);
   color: var(--text-2);
 }
@@ -1330,10 +1423,12 @@ details[open] > summary.menu-row > .icon:last-child {
 }
 .note {
   margin: var(--sp-2) 0 0;
-  padding: 0 var(--sp-1);
   color: var(--text-2);
   font-size: var(--fs-sm);
   line-height: 1.5;
+}
+.note.section-gap-bottom {
+  margin-bottom: var(--sp-3);
 }
 .note.center {
   text-align: center;
@@ -1420,7 +1515,7 @@ div.field > span {
   display: flex;
   align-items: center;
   gap: 6px;
-  margin: 0 0 6px var(--sp-1);
+  margin: 0 0 6px;
   font-size: var(--fs-sm);
   color: var(--text-2);
 }
@@ -1513,6 +1608,30 @@ select + input {
 .grid3 > * {
   min-width: 0;
 }
+/* 横に並べた入力欄は、縦に並べるときの間隔を付けない（段違いになるため） */
+.grid2 > input,
+.grid3 > input,
+.row > input {
+  margin-top: 0;
+}
+.card .grid2 {
+  align-items: end;
+}
+.row.spread {
+  justify-content: space-between;
+}
+/* キャンセル期限：スタジオ・何日前・時刻。時刻が切れないよう、日数の欄を狭くする */
+.grid3.rule-cols {
+  grid-template-columns: 1.2fr 0.6fr 1.3fr;
+}
+.grid-labels {
+  margin-bottom: var(--sp-1);
+  color: var(--text-2);
+  font-size: var(--fs-xs);
+}
+.grid-labels + .grid3 {
+  margin-top: 0;
+}
 .grid3 + .grid3 {
   margin-top: var(--sp-2);
 }
@@ -1536,8 +1655,7 @@ details > summary {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  min-height: 32px;
-  padding: 0 var(--sp-1);
+  min-height: 44px;
   color: var(--text-2);
   font-size: var(--fs-sm);
   list-style: none;
@@ -1587,9 +1705,12 @@ details[open] > .more-summary {
 /* ---------- 予約登録 ---------- */
 .sources {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: var(--sp-2);
   margin-top: var(--sp-4);
+}
+.sources .btn {
+  padding: 0 var(--sp-2);
 }
 .source {
   position: relative;
@@ -1628,6 +1749,9 @@ details[open] > .more-summary {
   margin: calc(var(--sp-1) * -1) calc(var(--sp-2) * -1) var(--sp-3) 0;
   font-size: var(--fs-lg);
   font-weight: 600;
+}
+.draft-head .duration {
+  margin-left: var(--sp-2);
 }
 .draft[data-kind='duplicate'] {
   opacity: 0.5;
@@ -1770,31 +1894,35 @@ details[open] > .more-summary {
 /* ---------- アカウント ---------- */
 .profile {
   display: flex;
-  flex-direction: column;
   align-items: center;
-  gap: var(--sp-3);
+  gap: var(--sp-4);
   margin: 0 0 var(--sp-8);
-  text-align: center;
+  padding: var(--sp-4);
+  border-radius: var(--r-md);
+  background: var(--surface);
+}
+.profile > div:not(.profile-avatar) {
+  min-width: 0;
 }
 .profile-avatar {
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 80px;
-  height: 80px;
+  flex: none;
+  width: 56px;
+  height: 56px;
   border-radius: 50%;
   background: var(--surface-2);
   object-fit: cover;
-  font-size: var(--fs-3xl);
+  font-size: var(--fs-xl);
   font-weight: 600;
 }
 .profile-name {
   display: flex;
   align-items: center;
-  justify-content: center;
   gap: var(--sp-1);
-  font-size: var(--fs-xl);
-  font-weight: 700;
+  font-size: var(--fs-lg);
+  font-weight: 600;
   line-height: 1.2;
 }
 .profile-name > span {
@@ -1805,21 +1933,20 @@ details[open] > .more-summary {
 .profile-sub {
   display: flex;
   align-items: center;
-  justify-content: center;
   gap: var(--sp-2);
-  margin-top: var(--sp-1);
   color: var(--text-2);
   font-size: var(--fs-sm);
 }
 .profile-edit {
   display: flex;
   align-items: center;
+  flex: 1;
   gap: var(--sp-2);
-  width: min(100%, 320px);
+  min-width: 0;
 }
 .profile-edit input {
   flex: 1;
-  text-align: center;
+  background-color: var(--bg);
 }
 
 /* ---------- 通知・ダイアログ ---------- */
@@ -1828,9 +1955,10 @@ details[open] > .more-summary {
   left: calc(50% + var(--nav-w) / 2);
   bottom: calc(72px + env(safe-area-inset-bottom));
   z-index: 20;
-  max-width: calc(100% - var(--nav-w) - 32px);
+  width: max-content;
+  max-width: min(calc(100% - var(--nav-w) - var(--pad-x) * 2), 480px);
   padding: var(--sp-3) var(--sp-5);
-  border-radius: var(--r-full);
+  border-radius: var(--r-lg);
   background: var(--accent);
   color: var(--on-accent);
   font-size: var(--fs-sm);
@@ -1840,7 +1968,6 @@ details[open] > .more-summary {
   animation: rise 0.22s ease-out;
 }
 .toast.error {
-  border-radius: var(--r-md);
   background: var(--danger);
   color: var(--on-color);
 }
@@ -1992,14 +2119,71 @@ html {
   }
 }
 
+/* ---------- 予定: 回答の進み具合 ---------- */
+.answer-summary {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  margin-bottom: var(--sp-3);
+  padding: var(--sp-4);
+  border-radius: var(--r-md);
+  background: var(--surface);
+}
+.answer-summary .grow {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.3;
+}
+.answer-summary .grow b {
+  font-size: var(--fs-lg);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.answer-summary .grow span {
+  color: var(--text-2);
+  font-size: var(--fs-xs);
+}
+.answer-summary .btn {
+  min-height: 44px;
+  border-radius: var(--r-full);
+  padding: 0 var(--sp-4);
+}
+.ring {
+  position: relative;
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 52px;
+  height: 52px;
+}
+.ring svg {
+  position: absolute;
+  inset: 0;
+  fill: none;
+  stroke: var(--surface-2);
+  stroke-width: 5;
+  transform: rotate(-90deg);
+}
+.ring .value {
+  stroke: var(--accent);
+  stroke-linecap: round;
+  transition: stroke-dasharray 0.3s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.ring b {
+  position: relative;
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
 /* ---------- 予定: タブとカレンダー（バーの下に固定） ---------- */
 .schedule-head {
   position: sticky;
   top: var(--bar-h);
   transition: top 0.28s cubic-bezier(0.2, 0.8, 0.2, 1), padding-top 0.28s cubic-bezier(0.2, 0.8, 0.2, 1);
   z-index: 4;
-  margin: 0 calc(var(--pad-x) * -1) var(--sp-5);
-  padding: 0 var(--pad-x) var(--sp-3);
+  margin: 0 calc(var(--pad-x) * -1) var(--sp-2);
+  padding: var(--sp-1) var(--pad-x) var(--sp-3);
   background: var(--bg);
 }
 .schedule-head:has(.calendar) {
@@ -2011,8 +2195,34 @@ html {
   margin-bottom: var(--sp-2);
   padding-bottom: var(--sp-1);
 }
-.schedule-head .tabs-head {
-  margin: 0;
+/* 4つの絞り込みを、カードと同じ左右の端にそろえて並べる */
+.schedule-tabs {
+  flex-wrap: nowrap;
+  gap: 6px;
+}
+.schedule-tabs .chip {
+  position: relative;
+  flex: 1 1 auto;
+  justify-content: center;
+  gap: var(--sp-1);
+  padding: 0 var(--sp-1);
+  white-space: nowrap;
+}
+/* 見た目は小さいまま、押せる範囲を 44px に広げる */
+.schedule-tabs .chip::after {
+  content: '';
+  position: absolute;
+  inset: -4px 0;
+}
+/* 選択肢が2つだけのときは、横いっぱいに広げない */
+.schedule-tabs.is-short .chip {
+  flex: none;
+  padding: 0 var(--sp-4);
+}
+.schedule-tabs .count {
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+  opacity: 0.7;
 }
 
 /* ---------- 予定: 曜日フィルター（格納型） ---------- */
@@ -2042,22 +2252,21 @@ html {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  height: var(--sp-6);
-  padding: 0 var(--sp-2);
+  height: 36px;
+  padding: 0 var(--sp-3);
   border-radius: var(--r-full);
-  border: 1px solid var(--separator);
+  border: 0;
   background: var(--surface);
-  color: var(--text-2);
+  color: var(--text);
   font-size: var(--fs-xs);
   cursor: pointer;
   user-select: none;
-  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+  transition: background 0.15s ease, color 0.15s ease;
 }
 .filter-chip[aria-pressed='true'],
 .filter-chip.active {
   background: var(--text);
   color: var(--bg);
-  border-color: var(--text);
   font-weight: 600;
 }
 .filter-chip:disabled {
@@ -2079,7 +2288,6 @@ html {
   height: var(--sp-6);
   padding: 0 var(--sp-2);
   background: var(--surface);
-  border: 1px solid var(--separator);
   border-radius: var(--r-full);
   font-size: var(--fs-xs);
   font-weight: 500;
@@ -2122,7 +2330,6 @@ html {
   margin-bottom: var(--sp-3);
   border-radius: var(--r-md);
   background: var(--surface);
-  border: 1px solid var(--separator);
   font-size: var(--fs-sm);
   font-weight: 500;
 }
@@ -2152,7 +2359,8 @@ html {
   align-items: center;
   gap: var(--sp-1);
   width: 100%;
-  padding: var(--sp-2) 0;
+  min-height: 44px;
+  padding: 0;
   border: none;
   background: transparent;
   text-align: left;
@@ -2164,8 +2372,6 @@ html {
   font-size: var(--fs-md);
   font-weight: 600;
   margin-top: var(--sp-2);
-  border-bottom: 1px solid var(--separator);
-  padding-bottom: var(--sp-2);
 }
 .schedule-group:first-child .schedule-group-head.month,
 .schedule-group:first-of-type .schedule-group-head.month {
@@ -2177,12 +2383,16 @@ html {
   color: var(--text-2);
   margin-top: var(--sp-1);
 }
+/* 開閉の印は右端に置き、見出しの文字をカードの左端にそろえる。開くと下向き、閉じると右向き */
 .schedule-group-head .chevron-icon {
   display: inline-flex;
+  order: 1;
+  color: var(--text-2);
+  transform: rotate(90deg);
   transition: transform 0.2s ease;
 }
 .schedule-group-head[data-open='false'] .chevron-icon {
-  transform: rotate(-90deg);
+  transform: none;
 }
 .schedule-group-head .group-count {
   margin-left: auto;
@@ -2374,10 +2584,6 @@ html {
     padding: max(var(--sp-3), env(safe-area-inset-top)) var(--sp-2) max(var(--sp-3), env(safe-area-inset-bottom)) calc(var(--sp-2) + env(safe-area-inset-left));
     box-shadow: 0.5px 0 0 var(--separator);
     overflow-y: auto;
-  }
-  /* 左に並べるときは隠さない */
-  .navbar.is-hidden {
-    transform: none;
   }
   .navbar button {
     flex: none;
@@ -2580,37 +2786,43 @@ html {
 }
 .today-section .sec-head {
   margin-top: 0;
+  color: var(--text);
+  font-size: var(--fs-md);
+  font-weight: 600;
 }
 .detail-rsvp {
   margin-bottom: var(--sp-5);
 }
 .detail-rsvp-row {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--sp-3);
-  padding: var(--sp-2) var(--sp-2) var(--sp-2) var(--sp-4);
+  flex-direction: column;
+  gap: var(--sp-2);
+  padding: var(--sp-3) var(--sp-4) var(--sp-4);
   border-radius: var(--r-md);
   background: var(--surface);
 }
 .detail-rsvp-label {
   font-size: var(--fs-sm);
-  font-weight: 600;
   color: var(--text-2);
   white-space: nowrap;
-}
-.detail-rsvp-controls {
-  flex: none;
-  width: 156px;
 }
 .detail-rsvp-controls .rsvp {
   border-radius: var(--r-sm);
   background: var(--bg);
-  box-shadow: 0 0 0 0.5px var(--separator);
+  box-shadow: none;
   overflow: hidden;
 }
 .detail-rsvp-controls .rsvp button {
-  min-height: 36px;
+  flex: 1 1 auto;
+  gap: var(--sp-1);
+  padding: 0 var(--sp-1);
+  white-space: nowrap;
+  min-height: 48px;
+  font-size: var(--fs-sm);
+}
+.detail-rsvp-controls .rsvp button[aria-checked='true'] {
+  color: var(--text);
+  font-weight: 600;
 }
 .app:has(.answer-float-bar) {
   padding-bottom: calc(156px + env(safe-area-inset-bottom));
@@ -2691,6 +2903,31 @@ html {
 }
 
 /* ---------- フォーカス回答: チケット内インライン展開 ---------- */
+/* 回答画面で、参加者やメモをその場で開くボタン */
+.ticket-more {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--sp-1);
+  min-height: 44px;
+  border: 0;
+  background: transparent;
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+  box-shadow: inset 0 0.5px 0 var(--separator);
+}
+/* 下に操作が続くときは、半券の左下を丸めない */
+.ticket:has(> .ticket-more) .stub {
+  border-radius: var(--r-md) 0 0 0;
+}
+.ticket-more .icon {
+  transform: rotate(90deg);
+  transition: transform 0.2s ease;
+}
+.ticket-more[aria-expanded='true'] .icon {
+  transform: rotate(-90deg);
+}
 .ticket-expand {
   grid-column: 1 / -1;
   display: flex;
@@ -2700,16 +2937,6 @@ html {
   border-top: 1px solid var(--separator);
   background: var(--surface);
   font-size: var(--fs-sm);
-}
-.ticket-expand-grid {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--sp-4);
-}
-.ticket-expand-grid > div {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
 }
 .expand-label {
   display: block;
@@ -2771,21 +2998,6 @@ html {
 }
 .notify-time-label {
   font-size: var(--fs-md);
-}
-.time-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--sp-1);
-  height: 32px;
-  padding: 0 var(--sp-3);
-  border: 0;
-  border-radius: var(--r-full);
-  background: var(--bg);
-  color: var(--text);
-  font-size: var(--fs-sm);
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-  box-shadow: 0 0 0 0.5px var(--separator);
 }
 .hour-grid {
   display: grid;
